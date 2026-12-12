@@ -61,11 +61,11 @@ class Worker(threading.Thread):
         self._lock = threading.RLock()
         self._wake = threading.Event()
         self._force = False
-        self._stop = threading.Event()
+        self._halt = threading.Event()
 
     # -- control -------------------------------------------------------------
     def stop(self):
-        self._stop.set()
+        self._halt.set()
         self._wake.set()
 
     def run_now(self, force_detect: bool = False):
@@ -74,7 +74,7 @@ class Worker(threading.Thread):
 
     def run(self):
         log.info("Detector started")
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             t0 = time.perf_counter()
             try:
                 force, self._force = self._force, False
