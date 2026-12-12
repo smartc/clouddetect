@@ -140,5 +140,9 @@ input:focus { outline: 2px solid #74b9ff; outline-offset: 1px; }
 .legend i.line { display: inline-block; width: 14px; height: 2px; margin-right: 5px; vertical-align: middle; }
 .legend i.box { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 
+.alpaca-table td { vertical-align: top; }
+.alpaca-table td:first-child { white-space: nowrap; }
+.alpaca-table td:last-child { color: #b0b0b0; font-size: 0.85em; }
+
 /* Models */
 .form-grid { max-width: 640px; }

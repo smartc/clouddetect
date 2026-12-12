@@ -73,23 +73,12 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
 
 
-def create_app(worker, cfg) -> Flask:
-    app = Flask("clouddetect.alpaca")
-    lock = threading.Lock()  # not reentrant: never call reply() while holding it
-    clients: dict[str, set[int]] = {"safetymonitor": set(), "switch": set()}
-    txn = [0]
-    acfg = cfg.alpaca
-    base_name = acfg.get("device_name", "CloudDetect")
-    names = {"safetymonitor": base_name, "switch": f"{base_name} Switch"}
-    unique = {"safetymonitor": cfg.unique_id,
-              "switch": str(uuid.uuid5(uuid.UUID(cfg.unique_id), "switch"))}
-    interface = {"safetymonitor": 3, "switch": 3}
-    setup_url = cfg.public_url + "/settings#alpaca"
-
+def switch_defs(worker) -> list[SwitchDef]:
+    """The Switch device's read-only switches, in Id order (also shown in the web UI)."""
     def state() -> str:
         return worker.state.state
 
-    switches = [
+    return [
         SwitchDef("Cloudy", "True when the confirmed sky state is Cloudy, or Unknown (no fresh image "
                   "past the grace period). False when Clear or Daytime.",
                   lambda: 1.0 if state() in ("cloudy", "unknown") else 0.0),
@@ -105,6 +94,22 @@ def create_app(worker, cfg) -> Flask:
         SwitchDef("Daytime", "True while the sun is above the daytime threshold and detection is paused.",
                   lambda: 1.0 if state() == "daytime" else 0.0),
     ]
+
+
+def create_app(worker, cfg) -> Flask:
+    app = Flask("clouddetect.alpaca")
+    lock = threading.Lock()  # not reentrant: never call reply() while holding it
+    clients: dict[str, set[int]] = {"safetymonitor": set(), "switch": set()}
+    txn = [0]
+    acfg = cfg.alpaca
+    base_name = acfg.get("device_name", "CloudDetect")
+    names = {"safetymonitor": base_name, "switch": f"{base_name} Switch"}
+    unique = {"safetymonitor": cfg.unique_id,
+              "switch": str(uuid.uuid5(uuid.UUID(cfg.unique_id), "switch"))}
+    interface = {"safetymonitor": 3, "switch": 3}
+    setup_url = cfg.public_url + "/settings#alpaca"
+
+    switches = switch_defs(worker)
 
     # -- request helpers -------------------------------------------------------
     def get_param(name: str) -> str | None:

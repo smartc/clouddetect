@@ -12,6 +12,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from markupsafe import Markup, escape
 
 from . import __version__
+from .alpaca import switch_defs
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +123,19 @@ def prob_bars(st: dict) -> Markup:
     return Markup("".join(rows))
 
 
+def switch_cells(switches) -> dict[str, Markup]:
+    """Live value of each Alpaca switch, as NINA reads it (GetSwitchValue)."""
+    out = {}
+    for i, sw in enumerate(switches):
+        v = sw.read()
+        if sw.boolean:
+            out[f"sw{i}"] = dot("blue", "True") + Markup(" &middot; value 1") if v > sw.minimum \
+                else dot("gray", "False") + Markup(" &middot; value 0")
+        else:
+            out[f"sw{i}"] = Markup(f"{v:.1f} %")
+    return out
+
+
 def cells(st: dict, alpaca: dict) -> dict[str, str]:
     """Every value a page shows that changes: key -> finished HTML."""
     src = st["source"]
@@ -195,10 +209,14 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
 
+    switches = switch_defs(worker)
+
     def snapshot():
         st = worker.status()
         a = alpaca_info()
-        return st, a, cells(st, a)
+        c = cells(st, a)
+        c.update({k: str(v) for k, v in switch_cells(switches).items()})
+        return st, a, c
 
     @app.context_processor
     def common():
@@ -208,7 +226,8 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
     @app.get("/")
     def dashboard():
         st, a, c = snapshot()
-        return render_template("index.html", title="CloudDetect", st=st, c=c, err=status_error(st))
+        return render_template("index.html", title="CloudDetect", st=st, c=c, err=status_error(st),
+                               switches=switches, alpaca=a, host_ip=_host_ip())
 
     @app.get("/models")
     def models_page():
