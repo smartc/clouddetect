@@ -1,0 +1,19 @@
+{
+  "indi_allsky": {
+    "databases": ["/path/to/indi-allsky.sqlite", "/path/to/backups/indi-allsky*.sqlite"],
+    "timezone": "America/New_York"
+  },
+  "ir_readings": "/path/to/readings",
+  "home_assistant": {
+    "url": "https://homeassistant.local:8123",
+    "token_file": "ha_token",
+    "verify_ssl": true,
+    "stats_file": "ha_stats.json",
+    "entities": {
+      "stars": "sensor.allsky_stars",
+      "ambient": "sensor.sky_conditions_ambient_temperature",
+      "sky": "sensor.sky_conditions_sky_temperature"
+    }
+  },
+  "rules": {}
+}

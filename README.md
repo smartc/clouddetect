@@ -97,8 +97,8 @@ id to `mlclouddetect` and turn discovery on (Settings → MQTT), then stop mlClo
 ## Training capture
 
 Frames are saved to `data/training/{nighttime,daytime}/YYYYmmdd_HHMMSS.jpg` (UTC, image time),
-with `capture_log.json`, in the same layout as before, so mlCloudDetect's `tools/autolabel`
-works unchanged. Only new frames are saved. Each frame is about 0.8 MB, so 96 a day is about 75 MB/day.
+with `capture_log.json`, in the same layout as mlCloudDetect used, so frames captured by
+either work with `autolabel`. Only new frames are saved. Each frame is about 0.8 MB, so 96 a day is about 75 MB/day.
 
 ## Install
 
@@ -123,8 +123,64 @@ Other commands:
 
 `models/*.onnx` (not in git) with optional sidecar `models/<name>.json`:
 `{"trained": "2026-12-12", "val_acc": 97.4, "images": 4210, "notes": "..."}`. `labels.txt`
-lists the classes (`0 Clear`, `1 Cloudy`). Train with mlCloudDetect's `train_model.py`, then
-import.
+lists the classes (`0 Clear`, `1 Cloudy`). `train` writes new models here; models trained
+elsewhere go in with `import-model`.
+
+## Training a model
+
+The pipeline turns captured frames into a new model without hand labelling. Labels come from
+sensors the model doesn't depend on: indi-allsky star counts and an IR sky-temperature sensor.
+
+```bash
+python3 -m venv .venv-train
+.venv-train/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu  # or a CUDA build
+.venv-train/bin/pip install -r requirements-training.txt
+cp labeling.example.json data/labeling.json   # your sources; see below
+```
+
+1. **(Optional) Home Assistant statistics** fill gaps in the minute data with hourly
+   min/mean/max: `python -m clouddetect ha-stats [--days 120]`.
+2. **Label**: `python -m clouddetect autolabel` reads `data/training/` and writes
+   `data/autolabel/<date>/{night,day}/{Clear,Cloudy,Hold}/` (hard links) and `manifest.csv`.
+3. **Spot-check**: `python -m clouddetect contact-sheet data/autolabel/<date> --label Clear`
+   (also `--period`, `--reason`, `-n`, `--seed`).
+4. **Build the set**: `python -m clouddetect build-dataset --autolabel data/autolabel/<date>
+   [--hand DIR ...] [--night-only]`. Hold frames are skipped; `--hand` adds folders you sorted
+   into `Clear/` and `Cloudy/` yourself.
+5. **Train**: `python -m clouddetect train data/datasets/<date>` fine-tunes MobileNetV3-Small
+   and adds `models/model.<today>.onnx` with a sidecar of its training details. With a few
+   thousand images, `--unfreeze --epochs 25 --lr 0.0005 --patience 6` trains every layer.
+6. **Compare**: `python -m clouddetect evaluate --heldout data/datasets/<date>
+   [--set hand=DIR] [--thresholds 0.5 0.9]`, then pick the winner on the Models page.
+
+Notes:
+
+* Training and evaluation use the service's own preprocessing, so the model trains on exactly
+  what it will see.
+* Captures minutes apart are near duplicates, so validation holds out whole nights. A night
+  runs from local solar noon to the next (from the longitude in Settings); `--day-boundary`
+  overrides it. Pass the same value to `train` and `evaluate --heldout`.
+* A CPU works for training with the backbone frozen (the default); a GPU is much faster with
+  `--unfreeze`. Copy the dataset and run `train` on any machine with a CloudDetect checkout.
+* Thin and partly cloudy skies are labelled Cloudy, so the model stays binary.
+
+### Labeling sources
+
+`data/labeling.json` (see `labeling.example.json`; relative paths are relative to the file):
+
+| Key | What |
+|---|---|
+| `indi_allsky.databases` | indi-allsky SQLite files (globs allowed): the live DB and backups. Star counts per image |
+| `indi_allsky.timezone` | IANA zone of the indi-allsky host (it stores local times) |
+| `ir_readings` | Folder of `*.jsonl[.gz]`, one `{"time", "ambient", "sky"}` object per line (deg C) |
+| `home_assistant` | `url`, `token_file`, `entities` (stars, ambient, sky) for `ha-stats` and the hourly fallback |
+| `rules` | Overrides for any threshold in `clouddetect/train/autolabel.py` `DEFAULTS` |
+
+The IR signal is the excess (ambient - sky) - 0.58 x ambient. A night frame is Clear only
+when stars and IR both say clear over +/- 15 minutes; Cloudy when one says cloudy and the other
+doesn't say clear; anything else is Hold. Thresholds change with the season (`season_by_month`
+is northern-hemisphere by default) and the star threshold drops while the moon is up. Daytime
+uses IR alone with stricter thresholds.
 
 ## Acknowledgements
 
@@ -136,9 +192,10 @@ model input preprocessing, waiting for several consecutive readings before chang
 and the sun-altitude daytime threshold. CloudDetect is a rewrite rather than a fork, but
 it would not exist without his work.
 
-MQTT and Home Assistant integration, the ONNX port, and the training and auto-labelling
-tools were developed in [smartc/mlCloudDetect](https://github.com/smartc/mlCloudDetect),
-which is still the place to train models for CloudDetect.
+MQTT and Home Assistant integration, the ONNX port, and the PyTorch training and
+auto-labelling tools were first developed in
+[smartc/mlCloudDetect](https://github.com/smartc/mlCloudDetect); the training pipeline here
+is their successor.
 
 ## License
 
