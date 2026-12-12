@@ -1,0 +1,178 @@
+"""Hand labels for captured training frames, made on the Label page.
+
+Every decision is appended to ``<root>/labels.jsonl`` (``{"file", "label", "at"}``;
+the last line for a file wins), so Undo just drops the last line.  Clear and
+Cloudy frames are mirrored as hard links (copies across file systems) in
+``<root>/Clear/`` and ``<root>/Cloudy/``, the layout ``build-dataset --hand`` reads.
+Skip is recorded but not linked.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import shutil
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+from astral import Observer
+from astral import sun as asun
+
+from .train.autolabel import frames as list_frames
+from .train.autolabel import moon_altitude
+
+LABELS = ("Clear", "Cloudy", "Skip")
+ORDERS = ("unsure", "newest", "oldest", "random")
+PERIODS = ("all", "night", "day")
+
+
+class HandLabels:
+    def __init__(self, root: Path):
+        self.root = root
+        self.journal = root / "labels.jsonl"
+        self._lock = threading.Lock()
+        self._labels: dict[str, str] = {}
+        self._history: list[dict] = []
+        self._frames_key = None
+        self._frames: list[dict] = []
+        self._load()
+
+    # --- labels ---------------------------------------------------------
+
+    def _load(self) -> None:
+        if not self.journal.exists():
+            return
+        for line in self.journal.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("label") in LABELS and e.get("file"):
+                self._history.append(e)
+                self._labels[e["file"]] = e["label"]
+
+    def _rewrite(self) -> None:
+        tmp = self.journal.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(e) + "\n" for e in self._history))
+        tmp.replace(self.journal)
+
+    def _place(self, frames_dir: Path, file: str, label: str | None) -> None:
+        """Make the Clear/Cloudy links agree with the file's label."""
+        name = Path(file).name
+        for cls in ("Clear", "Cloudy"):
+            link = self.root / cls / name
+            if cls == label:
+                if not link.exists():
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        os.link(frames_dir / file, link)
+                    except OSError:
+                        shutil.copy2(frames_dir / file, link)
+            elif link.exists():
+                link.unlink()
+
+    def set(self, frames_dir: Path, file: str, label: str) -> None:
+        if label not in LABELS:
+            raise ValueError(f"label must be one of {LABELS}")
+        self.check(frames_dir, file)
+        with self._lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._place(frames_dir, file, label)
+            e = {"file": file, "label": label, "at": round(time.time())}
+            self._history.append(e)
+            self._labels[file] = label
+            with open(self.journal, "a") as fh:
+                fh.write(json.dumps(e) + "\n")
+
+    def undo(self, frames_dir: Path) -> str | None:
+        """Drop the last decision; returns its file (now unlabelled or back to its earlier label)."""
+        with self._lock:
+            if not self._history:
+                return None
+            file = self._history.pop()["file"]
+            prev = next((e["label"] for e in reversed(self._history) if e["file"] == file), None)
+            if prev:
+                self._labels[file] = prev
+            else:
+                self._labels.pop(file, None)
+            self._place(frames_dir, file, prev)
+            self._rewrite()
+            return file
+
+    def label_of(self, file: str) -> str | None:
+        return self._labels.get(file)
+
+    def recent(self, n: int = 12) -> list[dict]:
+        seen, out = set(), []
+        for e in reversed(self._history):
+            if e["file"] not in seen:
+                seen.add(e["file"])
+                out.append({"file": e["file"], "label": self._labels[e["file"]]})
+            if len(out) >= n:
+                break
+        return out
+
+    # --- frames ---------------------------------------------------------
+
+    def frames(self, frames_dir: Path) -> list[dict]:
+        """Captured frames, cached until a capture folder changes."""
+        key = (str(frames_dir),) + tuple(
+            (p.stat().st_mtime if p.exists() else 0)
+            for sub in ("nighttime", "daytime")
+            for p in (frames_dir / sub, frames_dir / sub / "capture_log.json"))
+        with self._lock:
+            if key != self._frames_key:
+                self._frames = [{"file": rel, "period": period, "time": t,
+                                 "model_class": e.get("class_name"), "model_conf": e.get("confidence")}
+                                for rel, period, t, e in list_frames(frames_dir)]
+                self._frames_key = key
+            return self._frames
+
+    def check(self, frames_dir: Path, file: str) -> Path:
+        """The frame's path, if ``file`` names a captured frame (no path tricks)."""
+        parts = Path(file).parts
+        if len(parts) != 2 or parts[0] not in ("nighttime", "daytime") or not parts[1].endswith(".jpg"):
+            raise ValueError("not a captured frame")
+        p = frames_dir / parts[0] / parts[1]
+        if not p.is_file():
+            raise FileNotFoundError(file)
+        return p
+
+    def queue(self, frames_dir: Path, period: str = "all", order: str = "unsure",
+              exclude: set[str] = frozenset(), n: int = 5) -> list[dict]:
+        """The next ``n`` unlabelled frames."""
+        todo = [f for f in self.frames(frames_dir)
+                if f["file"] not in self._labels and f["file"] not in exclude
+                and (period == "all" or f["period"] == period)]
+        if order == "newest":
+            todo.sort(key=lambda f: f["time"], reverse=True)
+        elif order == "oldest":
+            todo.sort(key=lambda f: f["time"])
+        elif order == "random":
+            todo = random.sample(todo, min(n, len(todo)))
+        else:   # unsure: the model's least confident calls first, frames it never scored last
+            todo.sort(key=lambda f: (f["model_conf"] is None, f["model_conf"] or 0, f["time"]))
+        return todo[:n]
+
+    def counts(self, frames_dir: Path, period: str = "all") -> dict:
+        fs = [f for f in self.frames(frames_dir) if period == "all" or f["period"] == period]
+        c = {k: 0 for k in LABELS}
+        for f in fs:
+            lab = self._labels.get(f["file"])
+            if lab:
+                c[lab] += 1
+        return {"clear": c["Clear"], "cloudy": c["Cloudy"], "skipped": c["Skip"],
+                "remaining": len(fs) - sum(c.values()), "total": len(fs)}
+
+
+def describe(f: dict, lat: float, lon: float) -> dict:
+    """A frame for the page: local time, sun and moon altitude, the model's call at capture."""
+    t: datetime = f["time"]
+    obs = Observer(lat, lon)
+    return {"file": f["file"], "period": f["period"],
+            "time": t.astimezone().strftime("%Y-%m-%d %H:%M"),
+            "sun": round(asun.elevation(obs, t), 1), "moon": round(moon_altitude(obs, t), 1),
+            "model_class": f["model_class"], "model_conf": f["model_conf"]}

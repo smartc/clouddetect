@@ -1,0 +1,8 @@
+# Model training and evaluation, on top of requirements.txt.
+# CPU-only PyTorch (smaller):  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+torch>=2.4
+torchvision>=0.19
+scikit-learn>=1.4
+onnxscript>=0.1
+websockets>=13       # ha-stats only

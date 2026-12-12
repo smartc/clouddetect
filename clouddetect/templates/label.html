@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Label Frames</h2>
+  <p class="muted">Sort captured frames into Clear and Cloudy to build a training set by hand. Thin or
+    partly cloudy skies count as Cloudy; Skip anything you can't call (dew, glare, the camera's own faults).</p>
+  <div class="button-row">
+    <label>Frames <select id="period">
+      <option value="all">Night and day</option><option value="night">Night</option><option value="day">Day</option>
+    </select></label>
+    <label>Order <select id="order">
+      <option value="unsure">Model least sure first</option><option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option><option value="random">Random</option>
+    </select></label>
+    <span class="muted" id="counts" role="status"></span>
+  </div>
+
+  <img class="label-frame" id="frame" alt="Frame to label" hidden>
+  <p class="label-info" id="info"></p>
+  <div class="button-row label-actions" id="actions" hidden>
+    <button class="tbtn clear big" data-label="Clear">Clear <kbd>C</kbd></button>
+    <button class="tbtn cloudy big" data-label="Cloudy">Cloudy <kbd>X</kbd></button>
+    <button class="tbtn big" data-label="Skip">Skip <kbd>S</kbd></button>
+    <button class="tbtn big" id="undo">Undo <kbd>U</kbd></button>
+  </div>
+  <p class="label-info muted" id="hint"><kbd>Enter</kbd> accepts the model's call when it made one.</p>
+  <p class="label-info" id="msg" role="status"></p>
+</div>
+
+<div class="card">
+  <h2>Recently Labelled</h2>
+  <p class="muted">Click a frame to change its label.</p>
+  <div class="recent-strip" id="recent"></div>
+</div>
+
+<div class="card">
+  <h2>Using the Labels</h2>
+  <p>Frames come from the training capture folder, <code>{{ frames_dir }}</code> (Settings &rarr; Training).
+    Labels are saved in <code>{{ labels_dir }}</code>: <code>Clear/</code> and <code>Cloudy/</code> hold links
+    to the frames, and <code>labels.jsonl</code> records every decision.</p>
+  <p>Build a training set from them, alone or with auto-labelled frames, then train:</p>
+  <pre><code>python -m clouddetect build-dataset --hand {{ labels_dir }} [--autolabel DIR]
+python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
+  <p class="muted">A few hundred frames of each class, spread over different nights, moon phases and
+    seasons, is a reasonable start for fine-tuning.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const URLS = {queue: {{ url_for('label_queue')|tojson }}, label: {{ url_for('label_set')|tojson }},
+                undo: {{ url_for('label_undo')|tojson }}};
+  const FRAME_BASE = {{ url_for('label_frame', sub='S', name='N.jpg')|tojson }}.replace('S/N.jpg', '');
+  const frameUrl = (file, w) => `${FRAME_BASE}${file}?w=${w}`;
+  const $ = id => document.getElementById(id);
+  let queue = [], busy = false;
+
+  const opts = () => ({period: $('period').value, order: $('order').value});
+  async function post(url, body) {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify(body)});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+  function render(j) {
+    const c = j.counts;
+    $('counts').textContent = `Clear ${c.clear} · Cloudy ${c.cloudy} · Skipped ${c.skipped} · ` +
+                              `${c.remaining} of ${c.total} left`;
+    $('recent').innerHTML = j.recent.map((r, i) =>
+      `<button class="l-${esc(r.label)}" data-i="${i}" title="${esc(r.time)}: ${esc(r.label)}">` +
+      `<img src="${frameUrl(r.file, 160)}" alt="" loading="lazy"><span>${esc(r.label)}</span></button>`).join('');
+    $('recent').querySelectorAll('button').forEach(b =>
+      b.onclick = () => { queue.unshift(j.recent[+b.dataset.i]); show(); });
+  }
+
+  function show() {
+    const f = queue[0];
+    $('frame').hidden = $('actions').hidden = !f;
+    if (!f) {
+      $('info').textContent = 'Nothing left to label with these filters.';
+      return;
+    }
+    $('frame').src = frameUrl(f.file, 1000);
+    const model = f.model_class ? `model said ${esc(f.model_class)} ${f.model_conf}%` : 'not scored at capture';
+    const was = f.label ? ` · <span class="was">labelled ${esc(f.label)}</span>` : '';
+    $('info').innerHTML = `${esc(f.time)} · ${f.period === 'night' ? 'Night' : 'Day'} · ` +
+      `Sun ${f.sun > 0 ? '+' : ''}${f.sun}° · Moon ${f.moon > 0 ? '+' : ''}${f.moon}° · ${model}${was}`;
+    queue.slice(1, 4).forEach(n => { new Image().src = frameUrl(n.file, 1000); });   // preload
+  }
+
+  // Keep the queue topped up; frames already queued are excluded from the refill.
+  function refill(j) {
+    const have = new Set(queue.map(f => f.file));
+    queue.push(...j.queue.filter(f => !have.has(f.file)));
+    render(j);
+  }
+
+  async function load() {
+    queue = [];
+    try { refill(await post(URLS.queue, {...opts(), exclude: []})); } catch (e) { $('msg').textContent = e.message; }
+    show();
+  }
+
+  async function label(lab) {
+    const f = queue[0];
+    if (!f || busy) return;
+    busy = true;
+    queue.shift();
+    show();
+    try {
+      refill(await post(URLS.label, {...opts(), file: f.file, label: lab, exclude: queue.map(q => q.file)}));
+      $('msg').textContent = '';
+      if (!queue.length) show();
+    } catch (e) {
+      queue.unshift(f); show();
+      $('msg').textContent = `Not saved: ${e.message}`;
+    }
+    busy = false;
+  }
+
+  async function undo() {
+    if (busy) return;
+    busy = true;
+    try {
+      const j = await post(URLS.undo, {...opts(), exclude: queue.map(q => q.file)});
+      if (j.undone) {
+        queue = queue.filter(q => q.file !== j.undone.file);
+        queue.unshift(j.undone);
+        show();
+        $('msg').textContent = 'Undone.';
+      } else {
+        $('msg').textContent = 'Nothing to undo.';
+      }
+      render(j);
+    } catch (e) { $('msg').textContent = e.message; }
+    busy = false;
+  }
+
+  document.querySelectorAll('#actions [data-label]').forEach(b => b.onclick = () => label(b.dataset.label));
+  $('undo').onclick = undo;
+  $('period').onchange = $('order').onchange = load;
+  document.addEventListener('keydown', e => {
+    if (e.target.closest('select, input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    const map = {c: 'Clear', x: 'Cloudy', s: 'Skip'};
+    if (map[k]) { label(map[k]); e.preventDefault(); }
+    else if (k === 'u' || k === 'backspace') { undo(); e.preventDefault(); }
+    else if (k === 'enter' && queue[0] && queue[0].model_class) {
+      label(queue[0].model_class.toLowerCase() === 'clear' ? 'Clear' : 'Cloudy'); e.preventDefault();
+    }
+  });
+  load();
+})();
+</script>
+{% endblock %}

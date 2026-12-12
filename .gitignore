@@ -7,3 +7,6 @@ data/
 models/*.onnx
 models/*.onnx.data
 *.tmp
+.venv-train/
+labeling.json
+ha_token

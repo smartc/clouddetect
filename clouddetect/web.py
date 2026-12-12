@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import tempfile
 import time
@@ -10,8 +11,10 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
+from PIL import Image
 
 from . import __version__
+from . import labels as hand
 from .alpaca import switch_defs
 from .sky import Ephemeris
 
@@ -238,6 +241,7 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
 
     switches = switch_defs(worker)
     ephemeris = Ephemeris()
+    hand_labels = hand.HandLabels(cfg.data_dir / "labels" / "hand")
 
     def snapshot():
         st = worker.status()
@@ -371,6 +375,76 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
     @app.get("/image/input.png")
     def image_input():
         return image("input_png", "image/png")
+
+    # --- Label page --------------------------------------------------------
+
+    def frames_dir() -> Path:
+        return worker.settings.training_dir()
+
+    def label_state(period: str, order: str, exclude: set[str]) -> dict:
+        s = worker.settings.snapshot()
+        lat, lon = float(s["latitude"]), float(s["longitude"])
+        fd = frames_dir()
+        queue = hand_labels.queue(fd, period, order, exclude)
+        by_file = {f["file"]: f for f in hand_labels.frames(fd)}
+        recent = [{**hand.describe(by_file[r["file"]], lat, lon), "label": r["label"]}
+                  for r in hand_labels.recent() if r["file"] in by_file]
+        return {"queue": [hand.describe(f, lat, lon) for f in queue],
+                "counts": hand_labels.counts(fd, period), "recent": recent}
+
+    def label_args(j: dict) -> tuple[str, str, set[str]]:
+        period = j.get("period") if j.get("period") in hand.PERIODS else "all"
+        order = j.get("order") if j.get("order") in hand.ORDERS else "unsure"
+        return period, order, set(j.get("exclude") or [])
+
+    @app.get("/label")
+    def label_page():
+        st, a, c = snapshot()
+        return render_template("label.html", title="Label - CloudDetect", st=st, c=c,
+                               err=status_error(st), frames_dir=frames_dir(),
+                               labels_dir=hand_labels.root)
+
+    @app.post("/api/label/queue")
+    def label_queue():
+        return jsonify(label_state(*label_args(request.get_json(silent=True) or {})))
+
+    @app.post("/api/label")
+    def label_set():
+        j = request.get_json(silent=True) or {}
+        try:
+            hand_labels.set(frames_dir(), str(j.get("file", "")), str(j.get("label", "")))
+        except (ValueError, FileNotFoundError) as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify(label_state(*label_args(j)))
+
+    @app.post("/api/label/undo")
+    def label_undo():
+        j = request.get_json(silent=True) or {}
+        file = hand_labels.undo(frames_dir())
+        out = label_state(*label_args(j))
+        if file:
+            s = worker.settings.snapshot()
+            f = next((f for f in hand_labels.frames(frames_dir()) if f["file"] == file), None)
+            if f:
+                out["undone"] = hand.describe(f, float(s["latitude"]), float(s["longitude"]))
+                out["undone"]["label"] = hand_labels.label_of(file)
+        return jsonify(out)
+
+    @app.get("/label/frame/<sub>/<name>")
+    def label_frame(sub, name):
+        try:
+            path = hand_labels.check(frames_dir(), f"{sub}/{name}")
+        except (ValueError, FileNotFoundError):
+            abort(404)
+        size = min(max(request.args.get("w", 1000, type=int), 64), 2000)
+        with Image.open(path) as im:
+            im.draft("RGB", (size, size))      # decode at reduced scale: much faster
+            im = im.convert("RGB")
+            im.thumbnail((size, size), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=85)
+        return Response(buf.getvalue(), mimetype="image/jpeg",
+                        headers={"Cache-Control": "private, max-age=86400"})
 
     return app
 

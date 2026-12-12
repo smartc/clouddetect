@@ -14,6 +14,7 @@
 <div class="nav">
   <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}class="act"{% endif %}>Dashboard</a>
   <a href="{{ url_for('models_page') }}" {% if request.endpoint == 'models_page' %}class="act"{% endif %}>Models</a>
+  <a href="{{ url_for('label_page') }}" {% if request.endpoint == 'label_page' %}class="act"{% endif %}>Label</a>
   <a href="{{ url_for('settings_page') }}" {% if request.endpoint == 'settings_page' %}class="act"{% endif %}>Settings</a>
   {% if image_link %}<a href="{{ image_link }}" target="_blank" rel="noopener">Allsky &#8599;</a>{% endif %}
 </div>

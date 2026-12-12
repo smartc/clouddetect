@@ -151,3 +151,23 @@ input:focus { outline: 2px solid #74b9ff; outline-offset: 1px; }
 
 /* Models */
 .form-grid { max-width: 640px; }
+
+/* Label page */
+.tbtn.clear { background: #81c784; color: #1a1a2e; font-weight: bold; }
+.tbtn.cloudy { background: #e57373; color: #1a1a2e; font-weight: bold; }
+.tbtn.big { padding: 10px 22px; font-size: 1.05em; }
+.label-frame { display: block; width: 100%; max-width: 720px; aspect-ratio: 1; margin: 10px auto;
+  object-fit: contain; background: #0f1528; border-radius: 6px; }
+.label-info { text-align: center; margin: 4px 0 10px; }
+.label-info .was { color: #ffb74d; }
+.label-actions { justify-content: center; }
+kbd { display: inline-block; padding: 0 5px; border: 1px solid #2d3561; border-radius: 3px;
+  background: #16213e; font-size: 0.8em; color: #ccd; }
+.recent-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.recent-strip button { background: none; border: 2px solid #2d3561; border-radius: 4px; padding: 0;
+  cursor: pointer; position: relative; }
+.recent-strip button.l-Clear { border-color: #81c784; }
+.recent-strip button.l-Cloudy { border-color: #e57373; }
+.recent-strip img { display: block; width: 96px; height: 96px; object-fit: cover; border-radius: 2px; }
+.recent-strip span { position: absolute; left: 0; right: 0; bottom: 0; font-size: 0.7em;
+  background: rgba(15, 21, 40, 0.8); color: #dde; }
