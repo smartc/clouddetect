@@ -46,15 +46,36 @@ If the loop itself stalls for more than `max(300 s, 3 × interval)`, IsSafe repo
 
 ## Alpaca
 
-SafetyMonitor device 0 (ISafetyMonitorV3) on `http://<host>:11112`. Management API at
-`/management/...`. Setup pages redirect to the web UI.
+Two devices on `http://<host>:11112`, both device 0, plus the management API at
+`/management/...`. Setup pages redirect to the web UI. Both pass ConformU 4.5.3 (conformance
+and Alpaca protocol) with no errors, issues or information messages.
 
-* **Connected** is tracked per ClientID, so one client disconnecting doesn't affect another.
-* **Require Connect** (off by default): when off, IsSafe returns the real value even to
-  clients that never connected. llamaWatch's Alpaca monitors read IsSafe that way.
+**SafetyMonitor** (ISafetyMonitorV3): IsSafe as in the table above.
+
+**Switch** (ISwitchV3, read-only), for deciding whether to image rather than for safety:
+
+| Id | Name | Value |
+|---|---|---|
+| 0 | Cloudy | True when Cloudy, or Unknown (no fresh image past the grace period). False when Clear or Daytime |
+| 1 | Clear | True only when Clear (fresh or held) |
+| 2 | Cloud probability | P(cloudy) of the latest reading, 0–100 (step 0.1) |
+| 3 | Image fresh | True when the latest image is fresh |
+| 4 | Daytime | True while detection is paused for daylight |
+
+* **Connected** is tracked per device and ClientID, so one client disconnecting doesn't affect another.
+* **Require Connect** (off by default): when off, values are reported even to clients that never
+  connected. llamaWatch's Alpaca monitors read that way. When on, IsSafe is False and switch
+  reads return NotConnected until the client connects.
 * **Discovery** (UDP 32227) is shared using SO_REUSEADDR/SO_REUSEPORT. llamaWatch binds the
   port exclusively, so on this host discovery reports "port held" and retries each minute.
-  Add the device by address (`192.168.1.50:11112`) or let llamaWatch share the port (see below).
+  Add the devices by address (`192.168.1.50:11112`) until llamaWatch shares the port too.
+
+Run ConformU against a device:
+
+```bash
+~/tools/conformu/conformu conformance    http://127.0.0.1:11112/api/v1/switch/0
+~/tools/conformu/conformu alpacaprotocol http://127.0.0.1:11112/api/v1/safetymonitor/0
+```
 
 ## MQTT
 

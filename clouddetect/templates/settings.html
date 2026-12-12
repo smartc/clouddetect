@@ -52,22 +52,36 @@
 </div>
 
 <div class="card tab" id="tab-alpaca">
-  <h2>ASCOM Alpaca SafetyMonitor</h2>
+  <h2>ASCOM Alpaca</h2>
   <table class="status-table">
-    <tr><th>Address</th><td><code>http://{{ host_ip }}:{{ alpaca.port }}</code> &middot; device 0</td></tr>
+    <tr><th>Address</th><td><code>http://{{ host_ip }}:{{ alpaca.port }}</code></td></tr>
+    <tr><th>Devices</th><td>SafetyMonitor 0 &middot; Switch 0</td></tr>
     <tr><th>Discovery</th><td>{{ alpaca.discovery }}</td></tr>
     <tr><th>Connected clients</th><td data-cell="alpaca">{{ c.alpaca|safe }}</td></tr>
     <tr><th>Unique ID</th><td><code>{{ unique_id }}</code></td></tr>
   </table>
+  <h3>SafetyMonitor</h3>
   <p class="muted">IsSafe is the confirmed state: Clear is safe; Cloudy and Unknown are unsafe. While the
-    grace period holds a state, the held state is reported. The port and device name are set in
-    <code>config.json</code>.</p>
-  <div class="switch-container">{{ toggle('daytime_safe', 'Safe by day', s.daytime_safe, danger=True) }}</div>
+    grace period holds a state, the held state is reported.</p>
+  <h3>Switch (read-only)</h3>
+  <p class="muted">For deciding whether to image, rather than for safety.</p>
+  <table class="data-table">
+    <tr><th>Id</th><th>Name</th><th>Meaning</th></tr>
+    <tr><td>0</td><td>Cloudy</td><td>True when Cloudy, or Unknown (no fresh image past the grace period). False when Clear or Daytime.</td></tr>
+    <tr><td>1</td><td>Clear</td><td>True only when Clear (fresh or held).</td></tr>
+    <tr><td>2</td><td>Cloud probability</td><td>P(cloudy) of the latest reading, 0&ndash;100 %.</td></tr>
+    <tr><td>3</td><td>Image fresh</td><td>True when the latest image is fresh.</td></tr>
+    <tr><td>4</td><td>Daytime</td><td>True while detection is paused for daylight.</td></tr>
+  </table>
+  <h3>Options</h3>
+  <p class="muted">The port and device names are set in <code>config.json</code>.</p>
+  <div class="switch-container">{{ toggle('daytime_safe', 'SafetyMonitor safe by day', s.daytime_safe, danger=True) }}</div>
   <small>When off, IsSafe is False while detection is paused for daylight. Turn on if an unsafe daytime
     signal gets in the way, e.g. of dusk flats with the roof open.</small>
   <div class="switch-container">{{ toggle('alpaca_strict_connect', 'Require Connect', s.alpaca_strict_connect) }}</div>
-  <small>When on, IsSafe is False for a client until it connects (strict ASCOM). When off, any client gets
-    the real value, which tools that read IsSafe without connecting (llamaWatch's Alpaca monitors) need.</small>
+  <small>When on, IsSafe is False and switch reads fail with NotConnected until a client connects (strict
+    ASCOM). When off, any client gets the real values, which tools that read without connecting
+    (llamaWatch's Alpaca monitors) need.</small>
 </div>
 
 <div class="card tab" id="tab-mqtt">

@@ -76,7 +76,8 @@ def test_alpaca(worker, cfg):
     worker.state.confirmed, worker.state.daytime = False, False
     c = alpaca.create_app(worker, cfg).test_client()
     j = c.get("/management/v1/configureddevices?ClientTransactionID=5").get_json()
-    assert j["Value"][0]["DeviceType"] == "SafetyMonitor" and j["ClientTransactionID"] == 5
+    assert [d["DeviceType"] for d in j["Value"]] == ["SafetyMonitor", "Switch"] and j["ClientTransactionID"] == 5
+    assert j["Value"][0]["UniqueID"] != j["Value"][1]["UniqueID"]
     assert c.get("/management/apiversions").get_json()["Value"] == [1]
     j = c.get("/api/v1/safetymonitor/0/issafe?clientid=7&ClientTransactionID=9").get_json()
     assert j["Value"] is True and j["ErrorNumber"] == 0 and j["ClientTransactionID"] == 9
@@ -99,8 +100,9 @@ def test_alpaca(worker, cfg):
     assert c.get("/api/v1/safetymonitor/1/issafe").status_code == 400
     assert c.get("/api/v1/safetymonitor/0/issafe?ClientID=abc").status_code == 400
     assert c.put("/api/v1/safetymonitor/0/connected", data={"Connected": "maybe"}).status_code == 400
-    assert c.put("/api/v1/safetymonitor/0/action", data={"Action": "x"}).get_json()["ErrorNumber"] == 0x40C
-    assert c.put("/api/v1/safetymonitor/0/commandblind", data={}).get_json()["ErrorNumber"] == 0x400
+    assert c.put("/api/v1/safetymonitor/0/action", data={"Action": "x", "Parameters": ""}).get_json()["ErrorNumber"] == 0x40C
+    assert c.put("/api/v1/safetymonitor/0/commandblind", data={"Command": "x", "Raw": "False"}).get_json()["ErrorNumber"] == 0x400
+    assert c.put("/api/v1/safetymonitor/0/commandblind", data={}).status_code == 400
 
 
 def test_web_pages(worker, cfg):
@@ -146,3 +148,44 @@ def test_activate_model(worker):
     assert worker.model.name == other and worker.pred.model == other
     with pytest.raises(FileNotFoundError):
         worker.activate("../etc/passwd.onnx")
+
+
+def test_alpaca_switch(worker, cfg):
+    run(worker)
+    worker.state.confirmed, worker.state.daytime = True, False   # cloudy
+    c = alpaca.create_app(worker, cfg).test_client()
+    g = lambda m, **q: c.get(f"/api/v1/switch/0/{m}", query_string=q).get_json()  # noqa: E731
+    assert g("maxswitch")["Value"] == 5
+    assert g("getswitchname", Id=0)["Value"] == "Cloudy"
+    assert g("getswitch", Id=0)["Value"] is True and g("getswitchvalue", Id=0)["Value"] == 1.0
+    assert g("getswitch", Id=1)["Value"] is False                  # Clear
+    p = g("getswitchvalue", Id=2)["Value"]
+    assert 0 <= p <= 100 and g("maxswitchvalue", Id=2)["Value"] == 100.0
+    assert g("getswitch", Id=3)["Value"] is True                   # image fresh
+    assert g("canwrite", Id=0)["Value"] is False and g("canasync", Id=0)["Value"] is False
+    # unknown counts as cloudy; clear flips both
+    worker.state.confirmed = None
+    assert g("getswitch", Id=0)["Value"] is True and g("getswitch", Id=1)["Value"] is False
+    worker.state.confirmed = False
+    assert g("getswitch", Id=0)["Value"] is False and g("getswitch", Id=1)["Value"] is True
+    worker.state.daytime = True
+    assert g("getswitch", Id=0)["Value"] is False and g("getswitch", Id=4)["Value"] is True
+    # errors
+    assert g("getswitch", Id=9)["ErrorNumber"] == 0x401
+    assert c.get("/api/v1/switch/0/getswitch").status_code == 400
+    assert c.get("/api/v1/switch/0/getswitch?Id=x").status_code == 400
+    r = c.put("/api/v1/switch/0/setswitch", data={"Id": "0", "State": "True"}).get_json()
+    assert r["ErrorNumber"] == 0x400
+    assert c.put("/api/v1/switch/0/setswitch", data={"Id": "0"}).status_code == 400
+    assert c.put("/api/v1/switch/0/setswitchvalue", data={"Id": "0", "Value": "x"}).status_code == 400
+    ds = {d["Name"]: d["Value"] for d in g("devicestate")["Value"]}
+    assert "GetSwitch0" in ds and "GetSwitchValue4" in ds and "TimeStamp" in ds
+    # strict connect
+    worker.settings.update({"alpaca_strict_connect": True})
+    assert g("getswitch", Id=0, ClientID=3)["ErrorNumber"] == 0x407
+    c.put("/api/v1/switch/0/connect", data={"ClientID": "3"})
+    assert g("getswitch", Id=0, ClientID=3)["ErrorNumber"] == 0
+    # URL paths and PUT names are case-sensitive
+    assert c.get("/api/v1/SWITCH/0/maxswitch").status_code == 400
+    assert c.get("/api/v1/switch/0/MaxSwitch").status_code == 400
+    assert c.put("/api/v1/switch/0/connected", data={"connected": "True"}).status_code == 400

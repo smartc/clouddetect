@@ -159,7 +159,8 @@ def cells(st: dict, alpaca: dict) -> dict[str, str]:
         "timing": escape(f"inference {st['inference_ms'] or '—'} ms · cycle {st['cycle_ms']} ms · every {st['interval']} s"),
         "mqtt_detail": mqtt_html(st) + escape(f" · {st['mqtt']['broker']} · {st['mqtt']['topic']}")
         + (escape(f" · {st['mqtt']['error']}") if st["mqtt"]["error"] and not st["mqtt"]["connected"] else ""),
-        "alpaca_detail": escape(f"port {alpaca['port']} · {alpaca['clients']} connected · discovery: {alpaca['discovery']}"),
+        "alpaca_detail": escape(f"SafetyMonitor + Switch on port {alpaca['port']} · {alpaca['clients']} connected"
+                                f" · discovery: {alpaca['discovery']}"),
         "training": dot("gray", "Disabled") if not tr["enabled"] else (
             dot("red", f"Error: {tr['error']}") if tr["error"] else
             dot("green", f"{tr['count']} saved since start") + escape(f" · last {tr['last_file'] or 'none yet'}")),
