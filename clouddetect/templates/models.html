@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg %}<div class="saved-banner">{{ msg }}</div>{% endif %}
+{% if error %}<div class="error-banner">{{ error }}</div>{% endif %}
+<div class="card">
+  <h2>Models</h2>
+  <p class="muted">Activating a model takes effect at once: the current image is scored with it and the
+    result counts as a reading. <strong>Compare</strong> scores the current image with every model without
+    changing anything.</p>
+  <div class="table-wrap">
+  <table class="data-table" id="model-table">
+    <tr><th>Model</th><th>Trained</th><th>Age</th><th>Val. acc.</th><th>Size</th>
+        <th class="cmp">Verdict</th><th class="cmp">P(cloudy)</th><th class="cmp">Time</th><th></th></tr>
+    {% for m in models %}
+    <tr data-model="{{ m.name }}">
+      <td>{% if m.name == active %}<span class="status-indicator green"></span>{% endif %}<code>{{ m.name }}</code>
+        {% if m.notes %}<br><small class="muted">{{ m.notes }}</small>{% endif %}</td>
+      <td class="nowrap">{{ m.trained or '&mdash;'|safe }}</td>
+      <td class="num">{% if m.age_days is not none %}{{ m.age_days }} d{% else %}&mdash;{% endif %}</td>
+      <td class="num">{% if m.val_acc %}{{ m.val_acc }}%{% else %}&mdash;{% endif %}</td>
+      <td class="num">{{ '%.1f'|format(m.size / 1048576) }} MB</td>
+      <td class="cmp" data-f="verdict">&mdash;</td>
+      <td class="cmp num" data-f="p">&mdash;</td>
+      <td class="cmp num" data-f="ms">&mdash;</td>
+      <td>{% if m.name == active %}<span class="muted">Active</span>{% else %}
+        <form method="post" action="{{ url_for('models_activate') }}" class="inline">
+          <input type="hidden" name="name" value="{{ m.name }}">
+          <button class="tbtn primary" type="submit">Activate</button></form>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="9" class="muted">No models yet. Import one below.</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+  <div class="button-row"><button class="tbtn primary" id="compare">Compare on current image</button>
+    <span class="muted" id="compare-msg" role="status"></span></div>
+</div>
+
+<div class="card">
+  <h2>Import a Model</h2>
+  <form method="post" action="{{ url_for('models_import') }}" enctype="multipart/form-data" class="form-grid">
+    <label>ONNX file<input type="file" name="onnx" accept=".onnx" required></label>
+    <label>Weights file <small>Only if the model was exported with its weights in a separate
+      <code>.onnx.data</code> file. They are embedded on import, so the model is a single file.</small>
+      <input type="file" name="data"></label>
+    <label>Save as <small>Default: the uploaded file name. Names like <code>model.20261212.onnx</code>
+      give the training date when none is entered below.</small><input type="text" name="name" placeholder="model.YYYYMMDD.onnx"></label>
+    <label>Trained<input type="date" name="trained"></label>
+    <label>Validation accuracy (%)<input type="number" name="val_acc" step="0.1" min="0" max="100"></label>
+    <label>Training images<input type="number" name="images" min="0"></label>
+    <label>Notes<input type="text" name="notes"></label>
+    <div class="button-row"><button class="tbtn primary" type="submit">Import</button></div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const btn = document.getElementById('compare'), msg = document.getElementById('compare-msg');
+  btn.addEventListener('click', async () => {
+    btn.disabled = true; msg.textContent = 'Scoring...';
+    try {
+      const r = await fetch({{ url_for('api_compare')|tojson }}, {method: 'POST'});
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      j.forEach(m => {
+        const row = document.querySelector(`tr[data-model="${CSS.escape(m.name)}"]`);
+        if (!row) return;
+        const cell = f => row.querySelector(`[data-f="${f}"]`);
+        if (m.error) { cell('verdict').textContent = 'Error: ' + m.error; return; }
+        const cloudy = m.class_name.toLowerCase() !== 'clear';
+        cell('verdict').innerHTML = `<span class="status-indicator ${cloudy ? 'red' : 'green'}"></span>` +
+          `${m.class_name} ${(m.confidence * 100).toFixed(1)}%`;
+        cell('p').textContent = (m.p_cloudy * 100).toFixed(1) + '%';
+        cell('ms').textContent = m.ms.toFixed(0) + ' ms';
+      });
+      msg.textContent = 'Scored at ' + new Date().toLocaleTimeString();
+    } catch (e) { msg.textContent = 'Compare failed: ' + e.message; }
+    btn.disabled = false;
+  });
+})();
+</script>
+{% endblock %}

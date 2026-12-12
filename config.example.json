@@ -1,0 +1,15 @@
+{
+  "data_dir": "data",
+  "models_dir": "models",
+  "public_url": "https://clouddetect.example.com",
+  "log_level": "INFO",
+  "web": {"host": "127.0.0.1", "port": 8091},
+  "alpaca": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 11112,
+    "discovery": true,
+    "device_name": "CloudDetect",
+    "location": "My Observatory"
+  }
+}

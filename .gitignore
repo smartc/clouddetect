@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+config.json
+data/
+models/*.onnx
+models/*.onnx.data
+*.tmp

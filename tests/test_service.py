@@ -1,0 +1,148 @@
+"""Worker, Alpaca and web UI end to end, with a local file as the image source."""
+
+import os
+import time
+
+import pytest
+
+from clouddetect import alpaca, web
+from clouddetect.config import Settings
+from clouddetect.models import ModelRegistry
+from clouddetect.worker import Worker
+
+from .conftest import has_models
+
+pytestmark = pytest.mark.skipif(not has_models(), reason="no models in models/")
+
+
+@pytest.fixture
+def worker(cfg, sky_jpg):
+    s = Settings(cfg.data_dir / "settings.json")
+    # Pick a night-time sun threshold so detection always runs.
+    s.update({"image_url": str(sky_jpg), "daytime_threshold": 90, "pending_count": 2,
+              "grace_period": 120, "stale_after": 3600,
+              "training": {"enabled": True, "interval": 1, "output_dir": str(cfg.data_dir / "training")}})
+    return Worker(cfg, s, ModelRegistry(cfg.models_dir))
+
+
+def run(w, force=False):
+    w.cycle(force)
+    w.last_cycle = time.time()
+
+
+def test_cycle_scores_and_publishes(worker):
+    run(worker)
+    st = worker.status()
+    assert st["source"]["status"] == "fresh"
+    assert st["raw_class"] in ("Clear", "Cloudy")
+    assert st["state"] in ("clear", "cloudy")
+    assert worker.input_png and worker.display_jpeg
+    assert st["model"] == worker.registry.list()[0].name
+    # history and training frame written
+    assert worker.history.since(1)
+    assert list((worker.settings.training_dir() / "nighttime").glob("*.jpg"))
+
+
+def test_same_image_is_not_a_second_reading(worker):
+    run(worker)
+    t = worker.pred_time
+    run(worker)
+    assert worker.pred_time == t
+
+
+def test_missing_image_holds_then_unknown(worker, sky_jpg):
+    run(worker)
+    state = worker.state.state
+    os.unlink(sky_jpg)
+    run(worker)
+    assert worker.status()["source"]["status"] == "unreachable"
+    assert worker.state.state == state and worker.state.holding
+    worker.state.lost_since -= 1000
+    run(worker)
+    assert worker.state.state == "unknown"
+    assert worker.is_safe() is False
+
+
+def test_stalled_loop_is_unsafe(worker):
+    run(worker)
+    worker.state.confirmed = False
+    assert worker.is_safe()
+    worker.last_cycle = time.time() - 10_000
+    assert worker.is_safe() is False
+
+
+def test_alpaca(worker, cfg):
+    run(worker)
+    worker.state.confirmed, worker.state.daytime = False, False
+    c = alpaca.create_app(worker, cfg).test_client()
+    j = c.get("/management/v1/configureddevices?ClientTransactionID=5").get_json()
+    assert j["Value"][0]["DeviceType"] == "SafetyMonitor" and j["ClientTransactionID"] == 5
+    assert c.get("/management/apiversions").get_json()["Value"] == [1]
+    j = c.get("/api/v1/safetymonitor/0/issafe?clientid=7&ClientTransactionID=9").get_json()
+    assert j["Value"] is True and j["ErrorNumber"] == 0 and j["ClientTransactionID"] == 9
+    assert c.get("/api/v1/safetymonitor/0/connected?ClientID=7").get_json()["Value"] is False
+    r = c.put("/api/v1/safetymonitor/0/connected", data={"Connected": "True", "ClientID": "7"})
+    assert r.get_json()["ErrorNumber"] == 0 and "Value" not in r.get_json()
+    assert c.get("/api/v1/safetymonitor/0/connected?ClientID=7").get_json()["Value"] is True
+    assert c.get("/api/v1/safetymonitor/0/connected?ClientID=8").get_json()["Value"] is False
+    assert c.get("/api/v1/safetymonitor/0/interfaceversion").get_json()["Value"] == 3
+    ds = c.get("/api/v1/safetymonitor/0/devicestate").get_json()["Value"]
+    assert ds[0] == {"Name": "IsSafe", "Value": True}
+    # strict connect: unconnected client sees False
+    worker.settings.update({"alpaca_strict_connect": True})
+    assert c.get("/api/v1/safetymonitor/0/issafe?ClientID=8").get_json()["Value"] is False
+    assert c.get("/api/v1/safetymonitor/0/issafe?ClientID=7").get_json()["Value"] is True
+    # cloudy -> unsafe
+    worker.state.confirmed = True
+    assert c.get("/api/v1/safetymonitor/0/issafe?ClientID=7").get_json()["Value"] is False
+    # errors
+    assert c.get("/api/v1/safetymonitor/1/issafe").status_code == 400
+    assert c.get("/api/v1/safetymonitor/0/issafe?ClientID=abc").status_code == 400
+    assert c.put("/api/v1/safetymonitor/0/connected", data={"Connected": "maybe"}).status_code == 400
+    assert c.put("/api/v1/safetymonitor/0/action", data={"Action": "x"}).get_json()["ErrorNumber"] == 0x40C
+    assert c.put("/api/v1/safetymonitor/0/commandblind", data={}).get_json()["ErrorNumber"] == 0x400
+
+
+def test_web_pages(worker, cfg):
+    run(worker)
+    info = lambda: {"enabled": True, "port": 11112, "clients": 0, "discovery": "off"}  # noqa: E731
+    c = web.create_app(worker, cfg, info).test_client()
+    for path in ("/", "/models", "/settings", "/api/status", "/api/history",
+                 "/image/latest.jpg", "/image/input.png", "/image/full.jpg"):
+        assert c.get(path).status_code == 200, path
+    j = c.get("/api/status").get_json()
+    assert "sky" in j["cells"] and j["items"]
+    cmp = c.post("/api/compare").get_json()
+    assert len(cmp) == len(worker.registry.list()) and all("p_cloudy" in m for m in cmp)
+
+
+def test_settings_form_round_trip(worker, cfg):
+    info = lambda: {"enabled": True, "port": 11112, "clients": 0, "discovery": "off"}  # noqa: E731
+    c = web.create_app(worker, cfg, info).test_client()
+    s = worker.settings.snapshot()
+    form = {"image_url": "http://example.invalid/x.jpg", "fetch_timeout": "10", "interval": "45",
+            "stale_after_min": "5", "grace_min": "12.5", "pending_count": "4", "latitude": "50.7",
+            "longitude": "-113.9", "daytime_threshold": "-8", "history_days": "30", "verify_ssl": "1",
+            "mqtt_broker": "b", "mqtt_port": "1883", "mqtt_topic": "t", "mqtt_password": "",
+            "training_interval_min": "15", "training_dir": "data/training", "training_enabled": "1"}
+    r = c.post("/settings", data=form)
+    assert r.status_code == 303 and "saved=1" in r.headers["Location"]
+    n = worker.settings.snapshot()
+    assert n["grace_period"] == 750 and n["interval"] == 45 and n["pending_count"] == 4
+    assert n["mqtt"]["password"] == s["mqtt"]["password"]       # empty field keeps it
+    assert n["mqtt"]["enabled"] is False and n["daytime_safe"] is False
+    bad = dict(form, interval="2")
+    r = c.post("/settings", data=bad)
+    assert "error=" in r.headers["Location"]
+    assert worker.settings.get("interval") == 45
+
+
+def test_activate_model(worker):
+    run(worker)
+    names = [i.name for i in worker.registry.list()]
+    other = names[-1]
+    worker.activate(other)
+    run(worker, force=worker._force)
+    assert worker.model.name == other and worker.pred.model == other
+    with pytest.raises(FileNotFoundError):
+        worker.activate("../etc/passwd.onnx")

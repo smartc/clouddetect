@@ -1,0 +1,17 @@
+# Template: deploy/install.sh fills in @USER@ and @DIR@.
+[Unit]
+Description=CloudDetect ML cloud detection (web UI, MQTT, Alpaca SafetyMonitor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@DIR@/.venv/bin/python -m clouddetect run
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

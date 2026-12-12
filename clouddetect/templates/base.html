@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ version }}">
+</head>
+<body>
+<h1>CloudDetect</h1>
+<p class="page-sub">Version: {{ version }} &middot; machine-learning cloud detection from the allsky camera</p>
+<div class="nav">
+  <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}class="act"{% endif %}>Dashboard</a>
+  <a href="{{ url_for('models_page') }}" {% if request.endpoint == 'models_page' %}class="act"{% endif %}>Models</a>
+  <a href="{{ url_for('settings_page') }}" {% if request.endpoint == 'settings_page' %}class="act"{% endif %}>Settings</a>
+  {% if image_link %}<a href="{{ image_link }}" target="_blank" rel="noopener">Allsky &#8599;</a>{% endif %}
+</div>
+<div class="card status-card" id="status-bar">
+  <div class="status-items">
+    <span><span class="k">Sky</span> <strong data-cell="sky">{{ c.sky|safe }}</strong></span>
+    <span><span class="k">Safety</span> <strong data-cell="safe">{{ c.safe|safe }}</strong></span>
+    <span><span class="k">Image</span> <strong data-cell="source">{{ c.source|safe }}</strong></span>
+    <span><span class="k">Model</span> <strong data-cell="model">{{ c.model|safe }}</strong></span>
+    <span><span class="k">MQTT</span> <strong data-cell="mqtt">{{ c.mqtt|safe }}</strong></span>
+    <span><span class="k">Alpaca</span> <strong data-cell="alpaca">{{ c.alpaca|safe }}</strong></span>
+  </div>
+  <div class="status-error" id="status-error" {% if not err %}hidden{% endif %}>{{ err }}</div>
+</div>
+{% block content %}{% endblock %}
+<script>
+/* The page's one poll: fills every [data-cell] from /api/status, then tells
+   the page (a "cd-status" event) so it needn't poll for the same data. */
+(() => {
+  const URL_STATUS = {{ url_for('api_status')|tojson }};
+  async function poll() {
+    if (document.hidden) return;
+    let j;
+    try { j = await (await fetch(URL_STATUS, {cache: 'no-store'})).json(); }
+    catch (e) { return; }
+    document.querySelectorAll('[data-cell]').forEach(el => {
+      const v = j.cells[el.dataset.cell];
+      if (v !== undefined && el.innerHTML !== v) el.innerHTML = v;
+    });
+    const err = document.getElementById('status-error');
+    err.textContent = j.error; err.hidden = !j.error;
+    document.dispatchEvent(new CustomEvent('cd-status', {detail: j}));
+  }
+  setInterval(poll, {{ status_poll_sec * 1000 }});
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+})();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

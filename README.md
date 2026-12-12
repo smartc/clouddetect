@@ -1,0 +1,101 @@
+# CloudDetect
+
+Machine-learning clear/cloudy detection from the allsky camera, with a web UI, MQTT
+(Home Assistant) and an ASCOM Alpaca SafetyMonitor. A ground-up rework of
+[mlCloudDetect](https://github.com/smartc/mlCloudDetect). It can run on a different
+machine from the camera, fetching the image over HTTP (e.g. from indi-allsky), so the camera host going offline no longer takes the
+detector down with it.
+
+## How it works
+
+Every `interval` seconds (default 60):
+
+1. **Fetch** the image (`image_url`) using a conditional GET (ETag / If-Modified-Since). The
+   image time is the `Last-Modified` header. The source is **Fresh**, **Stale** (server up,
+   image older than `stale_after`) or **Unreachable**.
+2. **Score** a *new*, fresh image at night (sun above `daytime_threshold` = daytime, no
+   scoring). Same preprocessing as the old service: centre crop, 224×224 Lanczos, [-1, 1].
+3. **Debounce**: the confirmed state changes after `pending_count` consecutive new readings
+   that disagree with it. The first reading after start-up, daytime or Unknown is adopted at once.
+4. **Grace period**: with no fresh image, the last confirmed state is held for
+   `grace_period` (default 10 min), then the state becomes **Unknown**.
+5. **Publish** to MQTT, the Alpaca SafetyMonitor and the reading history. Save a
+   training frame every `training.interval`.
+
+| State | Alpaca IsSafe | MQTT `is_cloudy` |
+|---|---|---|
+| Clear | True | false |
+| Cloudy | False | true |
+| Held (grace period) | the held state's | the held state's |
+| Unknown | False | null |
+| Daytime | False (True if "Safe by day" is on) | false (as the old service) |
+
+If the loop itself stalls for more than `max(300 s, 3 × interval)`, IsSafe reports False.
+
+## Web UI
+
+`https://clouddetect.example.com` (Apache proxy to `127.0.0.1:8091`).
+
+* **Dashboard**: latest frame, model input, scores, confirmed state, pending change, grace
+  period, 24 h history, source / model / MQTT / Alpaca / training status.
+* **Models**: dated models with age and validation accuracy. **Activate** swaps the model
+  live, with no restart. **Compare** scores the current frame with every model. **Import**
+  takes an `.onnx` (plus its `.onnx.data`, if any) and embeds the weights.
+* **Settings**: image URL, timing, grace period, location, Alpaca options, MQTT,
+  training capture. Saved to `data/settings.json` and applied from the next cycle.
+
+## Alpaca
+
+SafetyMonitor device 0 (ISafetyMonitorV3) on `http://<host>:11112`. Management API at
+`/management/...`. Setup pages redirect to the web UI.
+
+* **Connected** is tracked per ClientID, so one client disconnecting doesn't affect another.
+* **Require Connect** (off by default): when off, IsSafe returns the real value even to
+  clients that never connected. llamaWatch's Alpaca monitors read IsSafe that way.
+* **Discovery** (UDP 32227) is shared using SO_REUSEADDR/SO_REUSEPORT. llamaWatch binds the
+  port exclusively, so on this host discovery reports "port held" and retries each minute.
+  Add the device by address (`192.168.1.50:11112`) or let llamaWatch share the port (see below).
+
+## MQTT
+
+The payload keeps the old fields (`state`, `class_name`, `confidence`, `is_cloudy`,
+`image_url`, `image_path`, `sun_altitude`, `timestamp`). It adds `is_safe`, `raw_class`,
+`raw_is_cloudy`, `p_cloudy`, `pending_state`, `pending`, `holding`, `hold_remaining_s`,
+`source_status`, `image_age_s`, `image_time`, `model` and `model_age_days`. **Change:**
+`is_cloudy` is now the confirmed (debounced) state. The old service sent the raw reading.
+
+Shadow defaults: topic `mlclouddetect-shadow/status`, device id `mlclouddetect_shadow`,
+Home Assistant discovery off. At cutover, set the topic to `mlclouddetect/status`, the device
+id to `mlclouddetect` and turn discovery on (Settings → MQTT), then stop mlCloudDetect on the camera host.
+
+## Training capture
+
+Frames are saved to `data/training/{nighttime,daytime}/YYYYmmdd_HHMMSS.jpg` (UTC, image time),
+with `capture_log.json`, in the same layout as before, so mlCloudDetect's `tools/autolabel`
+works unchanged. Only new frames are saved. Each frame is about 0.8 MB, so 96 a day is about 75 MB/day.
+
+## Install
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp config.example.json config.json           # ports, data/models folders, Alpaca name
+.venv/bin/python -m clouddetect import-model model.20261212.onnx --data model.20261212.onnx.data --trained 2026-12-12
+sudo sh deploy/install.sh clouddetect.example.com /etc/letsencrypt/live/example.com
+```
+
+Logs: `journalctl -u clouddetect -f`.
+
+Other commands:
+
+```bash
+.venv/bin/python -m clouddetect detect image.jpg [--model model.20260315.onnx]
+.venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest
+```
+
+## Models
+
+`models/*.onnx` (not in git) with optional sidecar `models/<name>.json`:
+`{"trained": "2026-12-12", "val_acc": 97.4, "images": 4210, "notes": "..."}`. `labels.txt`
+lists the classes (`0 Clear`, `1 Cloudy`). Train with mlCloudDetect's `train_model.py`, then
+import.

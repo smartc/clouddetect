@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="stat-grid kpis">
+  <div class="stat-box"><div class="stat-label">Sky</div><div class="stat-value" data-cell="kpi_state">{{ c.kpi_state|safe }}</div></div>
+  <div class="stat-box"><div class="stat-label">P(cloudy)</div><div class="stat-value" data-cell="kpi_pcloudy">{{ c.kpi_pcloudy|safe }}</div></div>
+  <div class="stat-box"><div class="stat-label">Image age</div><div class="stat-value" data-cell="kpi_age">{{ c.kpi_age|safe }}</div></div>
+  <div class="stat-box"><div class="stat-label">Model age</div><div class="stat-value" data-cell="kpi_model_age">{{ c.kpi_model_age|safe }}</div></div>
+  <div class="stat-box"><div class="stat-label">Sun</div><div class="stat-value" data-cell="kpi_sun">{{ c.kpi_sun|safe }}</div></div>
+</div>
+
+<div class="card">
+  <h2>Sky Image</h2>
+  <div class="sky-pair">
+    <figure class="sky-fig">
+      <a href="{{ url_for('image_full') }}" target="_blank" rel="noopener">
+        <img id="img-latest" src="{{ url_for('image_latest') }}" alt="Latest allsky image" {% if not st.source.image_time %}hidden{% endif %}></a>
+      <p class="cam-empty-msg" id="img-latest-empty" {% if st.source.image_time %}hidden{% endif %}>No image yet</p>
+      <figcaption>Latest image &middot; <span data-cell="image_time">{{ c.image_time|safe }}</span></figcaption>
+    </figure>
+    <figure class="sky-fig input">
+      <img id="img-input" src="{{ url_for('image_input') }}" alt="Model input" {% if not st.input_size %}hidden{% endif %}>
+      <p class="cam-empty-msg" id="img-input-empty" {% if st.input_size %}hidden{% endif %}>No image yet</p>
+      <figcaption>Model input{% if st.input_size %} ({{ st.input_size }}&times;{{ st.input_size }}){% endif %} &middot; <span data-cell="input_note">{{ c.input_note|safe }}</span></figcaption>
+    </figure>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Detection</h2>
+  <table class="status-table">
+    <tr><th>Confirmed state</th><td data-cell="sky">{{ c.sky|safe }}</td></tr>
+    <tr><th>Safety (Alpaca IsSafe)</th><td data-cell="safe">{{ c.safe|safe }}</td></tr>
+    <tr><th>Latest reading</th><td data-cell="reading">{{ c.reading|safe }}</td></tr>
+    <tr><th>Reading time</th><td data-cell="reading_time">{{ c.reading_time|safe }}</td></tr>
+    <tr><th>Scores</th><td data-cell="probs">{{ c.probs|safe }}</td></tr>
+    <tr><th>Pending change</th><td data-cell="pending">{{ c.pending|safe }}</td></tr>
+    <tr><th>Grace period</th><td data-cell="hold">{{ c.hold|safe }}</td></tr>
+  </table>
+  <div class="button-row"><button class="tbtn primary" id="run-now">Run now</button>
+    <span class="muted" id="run-msg" role="status"></span></div>
+</div>
+
+<div class="card">
+  <h2>Last 24 Hours</h2>
+  <div class="legend" id="hist-legend">
+    <span><i class="box" style="background:#81c784"></i>Clear</span>
+    <span><i class="box" style="background:#e57373"></i>Cloudy</span>
+    <span><i class="box" style="background:#ffb74d"></i>Held (no fresh image)</span>
+    <span><i class="box" style="background:#78909c"></i>Unknown</span>
+    <span><i class="box" style="background:#64b5f6"></i>Daytime</span>
+    <span><i class="line" style="background:#e0e0e0"></i>P(cloudy) of each reading</span>
+  </div>
+  <div class="chart" id="hist-chart"><canvas></canvas><div class="tip" hidden></div></div>
+  <p class="muted" id="hist-summary"></p>
+</div>
+
+<div class="card">
+  <h2>Service</h2>
+  <table class="status-table">
+    <tr><th>Image source</th><td data-cell="source">{{ c.source|safe }}</td></tr>
+    <tr><th>Image URL</th><td><code>{{ st.source.url or st.image_url }}</code></td></tr>
+    <tr><th>Last successful fetch</th><td data-cell="last_ok">{{ c.last_ok|safe }}</td></tr>
+    <tr><th>Failed fetches in a row</th><td data-cell="failures">{{ c.failures|safe }}</td></tr>
+    <tr><th>Sun</th><td data-cell="sun">{{ c.sun|safe }}</td></tr>
+    <tr><th>Model</th><td data-cell="model_detail">{{ c.model_detail|safe }}</td></tr>
+    <tr><th>Timing</th><td data-cell="timing">{{ c.timing|safe }}</td></tr>
+    <tr><th>MQTT</th><td data-cell="mqtt_detail">{{ c.mqtt_detail|safe }}</td></tr>
+    <tr><th>Alpaca SafetyMonitor</th><td data-cell="alpaca_detail">{{ c.alpaca_detail|safe }}</td></tr>
+    <tr><th>Training capture</th><td data-cell="training">{{ c.training|safe }}</td></tr>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>window.CD = {history: {{ url_for('api_history')|tojson }}, run: {{ url_for('api_run')|tojson }},
+  imageKey: {{ st.source.image_time|tojson }}, model: {{ st.model|tojson }}, readingKey: {{ st.reading_time|tojson }}};</script>
+<script src="{{ url_for('static', filename='dashboard.js') }}?v={{ version }}"></script>
+{% endblock %}

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% macro toggle(name, label, on, danger=False) -%}
+<label class="switch-label"><span class="switch"><input type="checkbox" name="{{ name }}" value="1"
+  {% if on %}checked{% endif %} {% if danger %}class="danger"{% endif %}
+  onchange="this.closest('label').querySelector('.tv').textContent = this.checked ? 'Enabled' : 'Disabled'"><span class="slider"></span></span>
+  {{ label }}: <span class="tv">{{ 'Enabled' if on else 'Disabled' }}</span></label>
+{%- endmacro %}
+{% block content %}
+{% if saved %}<div class="saved-banner">Settings saved. They apply from the next cycle, which has started.</div>{% endif %}
+{% if error %}<div class="error-banner">Not saved: {{ error }}</div>{% endif %}
+<form method="post" action="{{ url_for('settings_save') }}">
+<div class="tabs" role="tablist">
+  <button type="button" data-tab="source">Image Source</button>
+  <button type="button" data-tab="detection">Detection</button>
+  <button type="button" data-tab="alpaca">Alpaca</button>
+  <button type="button" data-tab="mqtt">MQTT</button>
+  <button type="button" data-tab="training">Training</button>
+</div>
+
+<div class="card tab" id="tab-source">
+  <h2>Image Source</h2>
+  <label>Image URL<small>HTTP(S) URL of the latest allsky frame, or a local file path.</small>
+    <input type="text" name="image_url" value="{{ s.image_url }}" required></label>
+  <label>Allsky page link<small>Shown in the nav. Leave empty to hide.</small>
+    <input type="text" name="image_link" value="{{ s.image_link }}"></label>
+  <label>Fetch timeout (s)<input type="number" name="fetch_timeout" min="2" max="120" value="{{ s.fetch_timeout }}"></label>
+  <div class="switch-container">{{ toggle('verify_ssl', 'Verify TLS certificate', s.verify_ssl) }}</div>
+  <small>When off, a self-signed or expired certificate on the image server is accepted.</small>
+</div>
+
+<div class="card tab" id="tab-detection">
+  <h2>Detection</h2>
+  <label>Interval (s)<small>Time between cycles. Each cycle fetches the image and, if it's new, scores it.</small>
+    <input type="number" name="interval" min="10" max="3600" value="{{ s.interval }}"></label>
+  <label>Readings to change state<small>Consecutive new readings that must disagree with the confirmed
+    state before it changes. 1 reacts to every reading.</small>
+    <input type="number" name="pending_count" min="1" max="30" value="{{ s.pending_count }}"></label>
+  <label>Image counts as stale after (min)<small>An image this old is not scored. The server is up but the
+    camera has stopped.</small>
+    <input type="number" name="stale_after_min" min="1" max="240" step="0.5" value="{{ s.stale_after / 60 }}"></label>
+  <label>Grace period (min)<small>How long to keep reporting the last confirmed state after the image source
+    goes offline or its image goes stale. After it, the state is Unknown (unsafe). 0 makes a missing image
+    Unknown at once.</small>
+    <input type="number" name="grace_min" min="0" max="240" step="0.5" value="{{ s.grace_period / 60 }}"></label>
+  <h3>Location and Daytime</h3>
+  <label>Latitude<input type="number" name="latitude" step="any" value="{{ s.latitude }}"></label>
+  <label>Longitude<input type="number" name="longitude" step="any" value="{{ s.longitude }}"></label>
+  <label>Daytime above sun altitude (&deg;)<small>Detection pauses while the sun is above this. -6 is civil
+    twilight, -12 nautical, -18 astronomical.</small>
+    <input type="number" name="daytime_threshold" min="-18" max="10" step="0.5" value="{{ s.daytime_threshold }}"></label>
+  <label>History kept (days)<input type="number" name="history_days" min="1" max="3650" value="{{ s.history_days }}"></label>
+</div>
+
+<div class="card tab" id="tab-alpaca">
+  <h2>ASCOM Alpaca SafetyMonitor</h2>
+  <table class="status-table">
+    <tr><th>Address</th><td><code>http://{{ host_ip }}:{{ alpaca.port }}</code> &middot; device 0</td></tr>
+    <tr><th>Discovery</th><td>{{ alpaca.discovery }}</td></tr>
+    <tr><th>Connected clients</th><td data-cell="alpaca">{{ c.alpaca|safe }}</td></tr>
+    <tr><th>Unique ID</th><td><code>{{ unique_id }}</code></td></tr>
+  </table>
+  <p class="muted">IsSafe is the confirmed state: Clear is safe; Cloudy and Unknown are unsafe. While the
+    grace period holds a state, the held state is reported. The port and device name are set in
+    <code>config.json</code>.</p>
+  <div class="switch-container">{{ toggle('daytime_safe', 'Safe by day', s.daytime_safe, danger=True) }}</div>
+  <small>When off, IsSafe is False while detection is paused for daylight. Turn on if an unsafe daytime
+    signal gets in the way, e.g. of dusk flats with the roof open.</small>
+  <div class="switch-container">{{ toggle('alpaca_strict_connect', 'Require Connect', s.alpaca_strict_connect) }}</div>
+  <small>When on, IsSafe is False for a client until it connects (strict ASCOM). When off, any client gets
+    the real value, which tools that read IsSafe without connecting (llamaWatch's Alpaca monitors) need.</small>
+</div>
+
+<div class="card tab" id="tab-mqtt">
+  <h2>MQTT</h2>
+  <div class="switch-container">{{ toggle('mqtt_enabled', 'MQTT', s.mqtt.enabled) }}</div>
+  <label>Broker<input type="text" name="mqtt_broker" value="{{ s.mqtt.broker }}"></label>
+  <label>Port<input type="number" name="mqtt_port" min="1" max="65535" value="{{ s.mqtt.port }}"></label>
+  <label>Username<input type="text" name="mqtt_username" value="{{ s.mqtt.username }}" autocomplete="off"></label>
+  <label>Password<small>{% if s.mqtt.password %}Set. Leave empty to keep it.{% else %}Not set.{% endif %}</small>
+    <input type="password" name="mqtt_password" value="" autocomplete="new-password"></label>
+  {% if s.mqtt.password %}<label class="switch-label"><input type="checkbox" name="mqtt_clear_password" value="1"> Clear the saved password</label>{% endif %}
+  <label>Status topic<small>The old service and llamaWatch use <code>mlclouddetect/status</code>.
+    Use a different topic while running in shadow.</small>
+    <input type="text" name="mqtt_topic" value="{{ s.mqtt.topic }}"></label>
+  <div class="switch-container">{{ toggle('mqtt_ha_discovery', 'Home Assistant discovery', s.mqtt.ha_discovery) }}</div>
+  <small>When on, sensors for this device are created in Home Assistant.</small>
+  <label>Discovery prefix<input type="text" name="mqtt_ha_prefix" value="{{ s.mqtt.ha_prefix }}"></label>
+  <label>Device name<input type="text" name="mqtt_device_name" value="{{ s.mqtt.device_name }}"></label>
+  <label>Device ID<small>The old service used <code>mlclouddetect</code>. Reusing it keeps the
+    Home Assistant entities.</small><input type="text" name="mqtt_device_id" value="{{ s.mqtt.device_id }}"></label>
+  <div class="switch-container">{{ toggle('mqtt_thumbnail', 'Thumbnail', s.mqtt.thumbnail_enabled) }}</div>
+  <label>Thumbnail topic<input type="text" name="mqtt_thumbnail_topic" value="{{ s.mqtt.thumbnail_topic }}"></label>
+</div>
+
+<div class="card tab" id="tab-training">
+  <h2>Training Capture</h2>
+  <div class="switch-container">{{ toggle('training_enabled', 'Training capture', s.training.enabled) }}</div>
+  <small>Saves a new frame every interval, by day and by night, with the model's verdict, for
+    <code>tools/autolabel</code> and retraining. When off, nothing is saved.</small>
+  <label>Capture interval (min)<input type="number" name="training_interval_min" min="1" max="1440" step="1" value="{{ s.training.interval / 60 }}"></label>
+  <label>Folder<small>Relative paths are inside the app folder. Frames go in <code>nighttime/</code> and
+    <code>daytime/</code> below it.</small><input type="text" name="training_dir" value="{{ s.training.output_dir }}"></label>
+</div>
+
+<div class="card"><div class="button-row"><button class="tbtn primary" type="submit">Save settings</button></div></div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const buttons = document.querySelectorAll('.tabs button');
+  function show(id) {
+    if (!document.getElementById('tab-' + id)) id = buttons[0].dataset.tab;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + id));
+    buttons.forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+    try { localStorage.setItem('cdSettingsTab', id); } catch (e) {}
+    if (location.hash !== '#' + id) history.replaceState(null, '', location.pathname + location.search + '#' + id);
+  }
+  buttons.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
+  let start = location.hash.slice(1);
+  if (!start) { try { start = localStorage.getItem('cdSettingsTab') || ''; } catch (e) {} }
+  show(start);
+  // A save redirects back here: keep the tab the user was on.
+  document.querySelector('form').addEventListener('submit', ev => {
+    ev.target.action = ev.target.action.split('#')[0];
+  });
+})();
+</script>
+{% endblock %}
