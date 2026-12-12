@@ -357,15 +357,15 @@ class DiscoveryResponder(threading.Thread):
         super().__init__(name="alpaca-discovery", daemon=True)
         self.alpaca_port = alpaca_port
         self.status = "starting"
-        self._stop = threading.Event()
+        self._halt = threading.Event()
 
     def stop(self):
-        self._stop.set()
+        self._halt.set()
 
     def run(self):
         reply = json.dumps({"AlpacaPort": self.alpaca_port}).encode()
         warned = False
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
                 # SO_REUSEADDR only: on Linux it lets sockets of different users share a
@@ -381,13 +381,13 @@ class DiscoveryResponder(threading.Thread):
                     log.warning("Alpaca discovery unavailable (%s); retrying every 60 s. "
                                 "Clients can still add the devices by address.", self.status)
                     warned = True
-                self._stop.wait(60)
+                self._halt.wait(60)
                 continue
             self.status = "listening"
             log.info("Alpaca discovery listening on UDP %d", DISCOVERY_PORT)
             sock.settimeout(1.0)
             try:
-                while not self._stop.is_set():
+                while not self._halt.is_set():
                     try:
                         data, addr = sock.recvfrom(1024)
                     except socket.timeout:

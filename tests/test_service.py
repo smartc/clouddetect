@@ -269,3 +269,18 @@ def test_model_download_and_delete(worker, cfg):
     assert other not in [i.name for i in worker.registry.list()]
     assert "error=" in c.post("/models/delete", data={"name": other}).headers["Location"]
     assert "error=" in c.post("/models/delete", data={"name": "../config.json"}).headers["Location"]
+
+
+def test_worker_and_discovery_stop_cleanly(worker):
+    # Thread subclasses must not shadow threading.Thread._stop, or join() raises.
+    from clouddetect.alpaca import DiscoveryResponder
+
+    worker.start()
+    worker.stop()
+    worker.join(timeout=20)
+    assert not worker.is_alive()
+    d = DiscoveryResponder(0)
+    d.start()
+    d.stop()
+    d.join(timeout=5)
+    assert not d.is_alive()
