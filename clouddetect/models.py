@@ -188,10 +188,24 @@ class ModelRegistry:
     def info(self, name: str) -> ModelInfo | None:
         return next((i for i in self.list() if i.name == name), None)
 
-    def load(self, name: str) -> Model:
+    def path(self, name: str) -> Path:
+        """The file of a model in the registry (no path tricks), or FileNotFoundError."""
         path = self.dir / name
-        if path.parent != self.dir or path.suffix != ".onnx" or not path.exists():
+        if path.parent != self.dir or path.suffix != ".onnx" or not path.is_file():
             raise FileNotFoundError(f"No model {name}")
+        return path
+
+    def delete(self, name: str) -> None:
+        """Remove a model and its sidecar."""
+        path = self.path(name)
+        with self._lock:
+            self._cache.pop(name, None)
+            path.unlink()
+            path.with_suffix(".json").unlink(missing_ok=True)
+        log.info("Deleted model %s", name)
+
+    def load(self, name: str) -> Model:
+        path = self.path(name)
         mtime = path.stat().st_mtime
         with self._lock:
             hit = self._cache.get(name)

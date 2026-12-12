@@ -42,7 +42,8 @@ If the loop itself stalls for more than `max(300 s, 3 × interval)`, IsSafe repo
   values, 24 h history, source / model / MQTT / training status.
 * **Models**: dated models with age and validation accuracy. **Activate** swaps the model
   live, with no restart. **Compare** scores the current frame with every model. **Import**
-  takes an `.onnx` (plus its `.onnx.data`, if any) and embeds the weights.
+  takes an `.onnx` (plus its `.onnx.data`, if any) and embeds the weights. **Download** saves a
+  model's `.onnx`; **Delete** removes a model and its sidecar (not the active one).
 * **Label**: sort captured frames into Clear and Cloudy for training (see *Training a model*).
 * **Settings**: image URL, timing, grace period, location, Alpaca options, MQTT,
   training capture. Saved to `data/settings.json` and applied from the next cycle.
@@ -99,7 +100,18 @@ id to `mlclouddetect` and turn discovery on (Settings → MQTT), then stop mlClo
 
 Frames are saved to `data/training/{nighttime,daytime}/YYYYmmdd_HHMMSS.jpg` (UTC, image time),
 with `capture_log.json`, in the same layout as mlCloudDetect used, so frames captured by
-either work with `autolabel`. Only new frames are saved. Each frame is about 0.8 MB, so 96 a day is about 75 MB/day.
+either work with `autolabel`.
+
+Frames close together are near duplicates and add little, so capture is sparse and random:
+
+* About one frame per **average interval** (2 h by default), at random times, so captures
+  don't fall at the same times every night. Never two within the **minimum gap** (30 min).
+* **Skip near-duplicates**: when a capture is due but the frame looks like the last one saved
+  (same verdict, P(cloudy) within 0.15, and nearly the same 32 x 32 grayscale image), capture
+  waits for a frame that differs, for up to 6 h. Long clear or overcast spells add fewer
+  copies of the same sky, and changing skies get sampled.
+
+That is about 12 frames a day, roughly 10 MB.
 
 ## Install
 
@@ -134,7 +146,8 @@ or both of:
 
 * **The Label page** (works with any camera): sort captured frames into Clear and Cloudy in
   the browser. <kbd>C</kbd> Clear, <kbd>X</kbd> Cloudy, <kbd>S</kbd> Skip, <kbd>U</kbd> Undo,
-  <kbd>Enter</kbd> accepts the model's call. "Model least sure first" shows the frames the
+  <kbd>Enter</kbd> accepts the model's call, <kbd>P</kbd> Purge deletes a bad frame (camera fault,
+  dew, glare) for good: the file, its capture-log entry, its label and any auto-label links. "Model least sure first" shows the frames the
   current model found hardest, which teach it the most. Labels go to `data/labels/hand/`
   (`Clear/`, `Cloudy/` and a `labels.jsonl` journal). A few hundred frames of each class,
   from different nights, moon phases and seasons, is a reasonable start.

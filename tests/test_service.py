@@ -21,8 +21,17 @@ def worker(cfg, sky_jpg):
     # Pick a night-time sun threshold so detection always runs.
     s.update({"image_url": str(sky_jpg), "daytime_threshold": 90, "pending_count": 2,
               "grace_period": 120, "stale_after": 3600,
-              "training": {"enabled": True, "interval": 1, "output_dir": str(cfg.data_dir / "training")}})
-    return Worker(cfg, s, ModelRegistry(cfg.models_dir))
+              "training": {"enabled": True, "interval": 600, "min_gap": 0,
+                           "output_dir": str(cfg.data_dir / "training")}})
+    w = Worker(cfg, s, ModelRegistry(cfg.models_dir))
+    w.training.rng = AlwaysDue()
+    return w
+
+
+class AlwaysDue:
+    """Stands in for random.Random: every new frame makes a capture due."""
+    def random(self):
+        return -1.0
 
 
 def run(w, force=False):
@@ -123,14 +132,17 @@ def test_settings_form_round_trip(worker, cfg):
     c = web.create_app(worker, cfg, info).test_client()
     s = worker.settings.snapshot()
     form = {"image_url": "http://example.invalid/x.jpg", "fetch_timeout": "10", "interval": "45",
-            "stale_after_min": "5", "grace_min": "12.5", "pending_count": "4", "latitude": "50.7",
-            "longitude": "-113.9", "daytime_threshold": "-8", "history_days": "30", "verify_ssl": "1",
+            "stale_after_min": "5", "grace_min": "12.5", "pending_count": "4", "latitude": "40.0",
+            "longitude": "-75.0", "daytime_threshold": "-8", "history_days": "30", "verify_ssl": "1",
             "mqtt_broker": "b", "mqtt_port": "1883", "mqtt_topic": "t", "mqtt_password": "",
-            "training_interval_min": "15", "training_dir": "data/training", "training_enabled": "1"}
+            "training_interval_min": "90", "training_min_gap_min": "20", "training_similar_within_h": "4",
+            "training_skip_similar": "1", "training_dir": "data/training", "training_enabled": "1"}
     r = c.post("/settings", data=form)
     assert r.status_code == 303 and "saved=1" in r.headers["Location"]
     n = worker.settings.snapshot()
     assert n["grace_period"] == 750 and n["interval"] == 45 and n["pending_count"] == 4
+    t = n["training"]
+    assert (t["interval"], t["min_gap"], t["similar_within"], t["skip_similar"]) == (5400, 1200, 14400, True)
     assert n["mqtt"]["password"] == s["mqtt"]["password"]       # empty field keeps it
     assert n["mqtt"]["enabled"] is False and n["daytime_safe"] is False
     bad = dict(form, interval="2")
@@ -223,3 +235,37 @@ def test_label_page(worker, cfg):
     assert c.post("/api/label", json={"file": f, "label": "Nope"}).status_code == 400
     j = c.post("/api/label/undo", json={}).get_json()
     assert j["undone"]["file"] == f and j["counts"]["clear"] == 0
+    j = c.post("/api/label/purge", json={"file": f}).get_json()
+    assert j["purged"][0] == f and j["counts"]["total"] == 0
+    assert not (worker.settings.training_dir() / f).exists()
+    assert c.post("/api/label/purge", json={"file": f}).status_code == 400
+
+
+def test_model_download_and_delete(worker, cfg):
+    run(worker)
+    names = [i.name for i in worker.registry.list()]
+    if len(names) < 2:
+        pytest.skip("needs two models")
+    info = lambda: {"enabled": True, "port": 11112, "clients": 0, "discovery": "off"}  # noqa: E731
+    c = web.create_app(worker, cfg, info).test_client()
+    active = worker.settings.get("active_model")
+    other = next(n for n in names if n != active)
+
+    r = c.get(f"/models/download/{other}")
+    assert r.status_code == 200 and r.data == (cfg.models_dir / other).read_bytes()
+    assert "attachment" in r.headers["Content-Disposition"] and other in r.headers["Content-Disposition"]
+    assert c.get("/models/download/..%2Fconfig.json").status_code == 404
+    assert c.get("/models/download/labels.txt").status_code == 404
+
+    r = c.post("/models/delete", data={"name": active})
+    assert r.status_code == 303 and "error=" in r.headers["Location"]
+    assert (cfg.models_dir / active).exists()
+
+    (cfg.models_dir / other).with_suffix(".json").write_text("{}")
+    r = c.post("/models/delete", data={"name": other})
+    assert r.status_code == 303 and "msg=" in r.headers["Location"]
+    assert not (cfg.models_dir / other).exists()
+    assert not (cfg.models_dir / other).with_suffix(".json").exists()
+    assert other not in [i.name for i in worker.registry.list()]
+    assert "error=" in c.post("/models/delete", data={"name": other}).headers["Location"]
+    assert "error=" in c.post("/models/delete", data={"name": "../config.json"}).headers["Location"]

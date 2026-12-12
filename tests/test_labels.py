@@ -66,3 +66,33 @@ def test_skip_is_not_linked_and_paths_are_checked(tmp_path, frames):
             h.set(frames, bad, "Clear")
     with pytest.raises(ValueError):
         h.set(frames, f, "Maybe")
+
+
+def test_purge_removes_frame_everywhere(tmp_path, frames):
+    import os
+    h = HandLabels(tmp_path / "hand")
+    f = h.queue(frames, order="oldest")[0]["file"]
+    keep = h.queue(frames, order="oldest")[1]["file"]
+    name = f.split("/")[1]
+    h.set(frames, f, "Cloudy")
+    h.set(frames, keep, "Clear")
+    auto = tmp_path / "autolabel"
+    (auto / "2026-12-12" / "night" / "Cloudy").mkdir(parents=True)
+    os.link(frames / f, auto / "2026-12-12" / "night" / "Cloudy" / name)
+
+    removed = h.purge(frames, f, auto)
+    assert removed == [f, "hand label", "1 autolabel link"]
+    assert not (frames / f).exists()
+    assert name not in (frames / "nighttime" / "capture_log.json").read_text()
+    assert not (tmp_path / "hand" / "Cloudy" / name).exists()
+    assert not (auto / "2026-12-12" / "night" / "Cloudy" / name).exists()
+    assert f not in (tmp_path / "hand" / "labels.jsonl").read_text()
+    assert f not in [r["file"] for r in h.recent()] and f not in [q["file"] for q in h.queue(frames)]
+    # the rest is untouched; undo now reaches the earlier label, not the purged frame
+    assert h.label_of(keep) == "Clear" and (frames / keep).exists()
+    assert h.counts(frames)["total"] == 3
+    assert h.undo(frames) == keep
+    with pytest.raises(FileNotFoundError):
+        h.purge(frames, f, auto)
+    with pytest.raises(ValueError):
+        h.purge(frames, "../settings.json", auto)

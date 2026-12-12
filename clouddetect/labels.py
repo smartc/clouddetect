@@ -21,6 +21,7 @@ from pathlib import Path
 from astral import Observer
 from astral import sun as asun
 
+from .training import remove_from_log
 from .train.autolabel import frames as list_frames
 from .train.autolabel import moon_altitude
 
@@ -101,6 +102,30 @@ class HandLabels:
             self._place(frames_dir, file, prev)
             self._rewrite()
             return file
+
+    def purge(self, frames_dir: Path, file: str, autolabel_root: Path | None = None) -> list[str]:
+        """Delete a captured frame for good: the file, its capture-log entry, its hand label
+        (links and journal lines) and its links in autolabel output.  Returns what was removed."""
+        path = self.check(frames_dir, file)
+        name = path.name
+        removed = [file]
+        with self._lock:
+            self._place(frames_dir, file, None)
+            if file in self._labels:
+                self._labels.pop(file)
+                self._history = [e for e in self._history if e["file"] != file]
+                self._rewrite()
+                removed.append("hand label")
+            if autolabel_root and autolabel_root.is_dir():
+                links = list(autolabel_root.glob(f"*/*/*/{name}"))
+                for link in links:
+                    link.unlink()
+                if links:
+                    removed.append(f"{len(links)} autolabel link{'s' if len(links) > 1 else ''}")
+            remove_from_log(path.parent / "capture_log.json", name)
+            path.unlink()
+            self._frames_key = None
+        return removed
 
     def label_of(self, file: str) -> str | None:
         return self._labels.get(file)

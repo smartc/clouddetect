@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_file, url_for
 from markupsafe import Markup, escape
 from PIL import Image
 
@@ -207,7 +207,11 @@ def cells(st: dict, alpaca: dict) -> dict[str, str]:
                                 f" · discovery: {alpaca['discovery']}"),
         "training": dot("gray", "Disabled") if not tr["enabled"] else (
             dot("red", f"Error: {tr['error']}") if tr["error"] else
-            dot("green", f"{tr['count']} saved since start") + escape(f" · last {tr['last_file'] or 'none yet'}")),
+            dot("green", f"{tr['count']} saved since start") + escape(
+                f" · last {tr['last_file'] or 'none yet'} · about every {dur(tr['interval'])}"
+                + (" · waiting for the sky to change" if tr["decision"] == "similar" else
+                   " · due" if tr["due"] else "")
+                + (f" · {tr['skipped_similar']} near-duplicates skipped" if tr["skipped_similar"] else ""))),
     }.items()}
 
 
@@ -281,6 +285,30 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
             return redirect(url_for("models_page", error=f"Could not load {name}: {e}"), 303)
         log.info("Model %s activated from the web UI", name)
         return redirect(url_for("models_page", msg=f"{name} is now active"), 303)
+
+    @app.get("/models/download/<name>")
+    def models_download(name):
+        try:
+            path = worker.registry.path(name)
+        except FileNotFoundError:
+            abort(404)
+        return send_file(path, mimetype="application/octet-stream", as_attachment=True,
+                         download_name=name)
+
+    @app.post("/models/delete")
+    def models_delete():
+        name = request.form.get("name", "")
+        if name == worker.settings.get("active_model"):
+            return redirect(url_for("models_page", error=f"{name} is the active model: activate another "
+                                                         "one before deleting it"), 303)
+        try:
+            worker.registry.delete(name)
+        except FileNotFoundError:
+            return redirect(url_for("models_page", error=f"No model {name}"), 303)
+        except OSError as e:
+            return redirect(url_for("models_page", error=f"Could not delete {name}: {e}"), 303)
+        log.info("Model %s deleted from the web UI", name)
+        return redirect(url_for("models_page", msg=f"Deleted {name}"), 303)
 
     @app.post("/models/import")
     def models_import():
@@ -430,6 +458,18 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
                 out["undone"]["label"] = hand_labels.label_of(file)
         return jsonify(out)
 
+    @app.post("/api/label/purge")
+    def label_purge():
+        j = request.get_json(silent=True) or {}
+        try:
+            removed = hand_labels.purge(frames_dir(), str(j.get("file", "")), cfg.data_dir / "autolabel")
+        except (ValueError, FileNotFoundError) as e:
+            return jsonify({"error": str(e)}), 400
+        except OSError as e:
+            return jsonify({"error": f"could not delete: {e}"}), 500
+        log.info("Purged training frame: %s", ", ".join(removed))
+        return jsonify({**label_state(*label_args(j)), "purged": removed})
+
     @app.get("/label/frame/<sub>/<name>")
     def label_frame(sub, name):
         try:
@@ -521,7 +561,10 @@ def _parse_settings(form, cur: dict) -> dict:
         },
         "training": {
             "enabled": "training_enabled" in form,
-            "interval": round(num("training_interval_min", 1, 1440, float, "Capture interval") * 60),
+            "interval": round(num("training_interval_min", 10, 1440, float, "Average interval") * 60),
+            "min_gap": round(num("training_min_gap_min", 0, 1440, float, "Minimum gap") * 60),
+            "skip_similar": "training_skip_similar" in form,
+            "similar_within": round(num("training_similar_within_h", 0.5, 72, float, "Similar within") * 3600),
             "output_dir": form.get("training_dir", "").strip() or cur["training"]["output_dir"],
         },
     }

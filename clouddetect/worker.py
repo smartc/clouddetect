@@ -17,7 +17,7 @@ from .models import ModelRegistry, Prediction, preprocess
 from .mqtt import MqttPublisher
 from .source import ImageSource
 from .state import SkyState
-from .training import TrainingCapture
+from .training import TrainingCapture, signature
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ class Worker(threading.Thread):
         self.mqtt = MqttPublisher()
         self.history = History(cfg.data_dir)
         self.training = TrainingCapture()
+        self.training_decision: str | None = None
         self.model = None
         self.model_error: str | None = None
         self.pred: Prediction | None = None
@@ -149,9 +150,15 @@ class Worker(threading.Thread):
                            pending_count=int(s["pending_count"]), grace=float(s["grace_period"]))
 
         t = s["training"]
-        if t.get("enabled") and f.is_new and f.data and self.training.due(float(t["interval"])):
-            self.training.capture(self.settings.training_dir(), f.data, f.image_time,
-                                  self.daytime, self.sun_alt, pred)
+        src = self.model_input or self.image
+        if t.get("enabled") and f.is_new and f.data and src is not None:
+            mono = time.monotonic()
+            self.training.seed(self.settings.training_dir(), mono)
+            sig = signature(src, self.daytime, pred)
+            self.training_decision = self.training.offer(mono, sig, t)
+            if self.training_decision == "capture":
+                self.training.capture(self.settings.training_dir(), f.data, f.image_time,
+                                      self.daytime, self.sun_alt, pred, sig, mono)
 
         payload = self.payload(s, now)
         self.history.append({
@@ -295,6 +302,9 @@ class Worker(threading.Thread):
                      "error": self.mqtt.last_error, "broker": s["mqtt"]["broker"],
                      "topic": s["mqtt"]["topic"]},
             "training": {"enabled": s["training"]["enabled"], "count": self.training.count,
+                         "skipped_similar": self.training.skipped_similar,
+                         "due": self.training.due, "decision": self.training_decision,
+                         "interval": s["training"]["interval"],
                          "last_file": self.training.last_file, "error": self.training.last_error,
                          "dir": str(self.settings.training_dir())},
             "uptime": now - self.started,

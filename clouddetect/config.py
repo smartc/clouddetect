@@ -80,7 +80,12 @@ DEFAULT_SETTINGS = {
     # Training capture
     "training": {
         "enabled": True,
-        "interval": 900,
+        "interval": 7200,             # average seconds between captures (random timing)
+        "min_gap": 1800,              # never two captures closer than this
+        "skip_similar": True,         # pass over frames that look like the last capture...
+        "similar_within": 21600,      # ...while it is less than this old
+        "similar_image_diff": 6.0,    # mean 32x32 grayscale difference (0-255) that counts as alike
+        "similar_p_cloudy": 0.15,     # and P(cloudy) closer than this
         "output_dir": "data/training",
     },
     # Reading history kept for the dashboard

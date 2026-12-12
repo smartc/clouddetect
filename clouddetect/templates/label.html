@@ -22,8 +22,10 @@
     <button class="tbtn cloudy big" data-label="Cloudy">Cloudy <kbd>X</kbd></button>
     <button class="tbtn big" data-label="Skip">Skip <kbd>S</kbd></button>
     <button class="tbtn big" id="undo">Undo <kbd>U</kbd></button>
+    <button class="tbtn danger big" id="purge" title="Delete this frame from the collection for good">Purge <kbd>P</kbd></button>
   </div>
-  <p class="label-info muted" id="hint"><kbd>Enter</kbd> accepts the model's call when it made one.</p>
+  <p class="label-info muted" id="hint"><kbd>Enter</kbd> accepts the model's call when it made one. <strong>Purge</strong>
+    deletes a bad frame (camera fault, dew, glare) for good, so it is never labelled or trained on.</p>
   <p class="label-info" id="msg" role="status"></p>
 </div>
 
@@ -50,7 +52,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
 <script>
 (() => {
   const URLS = {queue: {{ url_for('label_queue')|tojson }}, label: {{ url_for('label_set')|tojson }},
-                undo: {{ url_for('label_undo')|tojson }}};
+                undo: {{ url_for('label_undo')|tojson }}, purge: {{ url_for('label_purge')|tojson }}};
   const FRAME_BASE = {{ url_for('label_frame', sub='S', name='N.jpg')|tojson }}.replace('S/N.jpg', '');
   const frameUrl = (file, w) => `${FRAME_BASE}${file}?w=${w}`;
   const $ = id => document.getElementById(id);
@@ -140,8 +142,26 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     busy = false;
   }
 
+  async function purge() {
+    const f = queue[0];
+    if (!f || busy) return;
+    if (!confirm(`Delete ${f.file} for good? It is removed from the capture folder, ` +
+                 `its label and any auto-labels. This can't be undone.`)) return;
+    busy = true;
+    try {
+      const rest = queue.slice(1);
+      const j = await post(URLS.purge, {...opts(), file: f.file, exclude: rest.map(q => q.file)});
+      queue = rest;
+      refill(j);
+      show();
+      $('msg').textContent = `Purged ${j.purged.join(', ')}.`;
+    } catch (e) { $('msg').textContent = `Not purged: ${e.message}`; }
+    busy = false;
+  }
+
   document.querySelectorAll('#actions [data-label]').forEach(b => b.onclick = () => label(b.dataset.label));
   $('undo').onclick = undo;
+  $('purge').onclick = purge;
   $('period').onchange = $('order').onchange = load;
   document.addEventListener('keydown', e => {
     if (e.target.closest('select, input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -149,6 +169,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     const map = {c: 'Clear', x: 'Cloudy', s: 'Skip'};
     if (map[k]) { label(map[k]); e.preventDefault(); }
     else if (k === 'u' || k === 'backspace') { undo(); e.preventDefault(); }
+    else if (k === 'p') { purge(); e.preventDefault(); }
     else if (k === 'enter' && queue[0] && queue[0].model_class) {
       label(queue[0].model_class.toLowerCase() === 'clear' ? 'Clear' : 'Cloudy'); e.preventDefault();
     }
