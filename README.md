@@ -125,3 +125,22 @@ Other commands:
 `{"trained": "2026-12-12", "val_acc": 97.4, "images": 4210, "notes": "..."}`. `labels.txt`
 lists the classes (`0 Clear`, `1 Cloudy`). Train with mlCloudDetect's `train_model.py`, then
 import.
+
+## Acknowledgements
+
+CloudDetect grew out of [mlCloudDetect](https://github.com/gordtulloch/mlCloudDetect) by
+**Gord Tulloch**. Gord came up with the original idea of training an image classifier on
+allsky frames to decide Clear or Cloudy for observatory automation, and built the first
+version. Much of CloudDetect's design comes from his project: binary Clear/Cloudy labels,
+model input preprocessing, waiting for several consecutive readings before changing state,
+and the sun-altitude daytime threshold. CloudDetect is a rewrite rather than a fork, but
+it would not exist without his work.
+
+MQTT and Home Assistant integration, the ONNX port, and the training and auto-labelling
+tools were developed in [smartc/mlCloudDetect](https://github.com/smartc/mlCloudDetect),
+which is still the place to train models for CloudDetect.
+
+## License
+
+Copyright (C) 2026 Corey Smart. Released under the GNU General Public License v3.0 or later;
+see [LICENSE](LICENSE).
