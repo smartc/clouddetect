@@ -10,3 +10,4 @@ models/*.onnx.data
 .venv-train/
 labeling.json
 ha_token
+models/*.json
