@@ -76,7 +76,7 @@
   <table class="data-table alpaca-table">
     <tr><th>Device</th><th>Id</th><th>Name</th><th>Value</th><th>Meaning</th></tr>
     <tr><td>SafetyMonitor 0</td><td></td><td>IsSafe</td><td data-cell="safe">{{ c.safe|safe }}</td>
-      <td>Safe only when Clear (or held Clear). Cloudy, Unknown and, unless set otherwise, Daytime are unsafe.</td></tr>
+      <td>Safe only when Clear (or held Clear). Cloudy and Unknown are unsafe.</td></tr>
     {% for sw in switches %}
     <tr><td>{% if loop.first %}Switch 0{% endif %}</td><td class="num">{{ loop.index0 }}</td><td>{{ sw.name }}</td>
       <td class="nowrap" data-cell="sw{{ loop.index0 }}">{{ c['sw' ~ loop.index0]|safe }}</td><td>{{ sw.description }}</td></tr>

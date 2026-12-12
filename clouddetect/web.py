@@ -93,8 +93,8 @@ def reading_html(st: dict) -> Markup:
     if st["raw_class"] is None:
         return Markup("&mdash;")
     colour = "red" if st["raw_is_cloudy"] else "green"
-    return dot(colour, f"{st['raw_class']} {st['confidence']:.1f}%") if not st["daytime"] else \
-        dot("gray", f"{st['raw_class']} (last night)")
+    return dot(colour, f"{st['raw_class']} {st['confidence']:.1f}%") if not st["paused"] else \
+        dot("gray", f"{st['raw_class']} (before detection paused)")
 
 
 def pending_html(st: dict) -> Markup:
@@ -179,12 +179,12 @@ def cells(st: dict, alpaca: dict) -> dict[str, str]:
         "reading_time": Markup(f"{local(_ts(st['reading_time']))} ({ago(_age(st['reading_time']))})")
         if st["reading_time"] else Markup("&mdash;"),
         "probs": prob_bars(st),
-        "input_note": Markup("not scored by day") if st["daytime"] else (
+        "input_note": Markup("not scored: detection paused by day") if st["paused"] else (
             Markup("what the model scored") if st["reading_time"] else Markup("not scored yet")),
         "pending": pending_html(st),
         "hold": hold_html(st),
         "kpi_state": escape(st["class_name"]),
-        "kpi_pcloudy": Markup("&mdash;") if st["p_cloudy"] is None or st["daytime"] else f"{st['p_cloudy']:.1f}%",
+        "kpi_pcloudy": Markup("&mdash;") if st["p_cloudy"] is None or st["paused"] else f"{st['p_cloudy']:.1f}%",
         "kpi_age": Markup(dur(src["image_age"])),
         "kpi_model_age": Markup("&mdash;") if mi.get("age_days") is None else f"{mi['age_days']} d",
         "kpi_sun": Markup("&mdash;") if sun is None else Markup(f"{sun:+.1f}&deg;"),
@@ -192,7 +192,8 @@ def cells(st: dict, alpaca: dict) -> dict[str, str]:
         "last_ok": Markup(f"{local(src['last_ok'])} ({ago(src['last_ok_age'])})"),
         "failures": escape(f"{src['failures']}" + (f" ({src['last_error']})" if src["last_error"] else "")),
         "sun": Markup("&mdash;") if sun is None else Markup(
-            f"{sun:+.1f}&deg; &middot; " + ("Daytime: detection paused" if st["daytime"] else "Night: detecting")),
+            f"{sun:+.1f}&deg; &middot; " + ("Daytime: detection paused" if st["paused"] else
+                                          "Daytime: detecting" if st["daytime"] else "Night: detecting")),
         "model_detail": Markup("&mdash;") if not mi else escape(
             f"{mi['name']} · trained {mi['trained'] or '?'}" + (f" · {mi['age_days']} days old" if mi.get("age_days") is not None else "")
             + (f" · val acc {mi['val_acc']}%" if mi.get("val_acc") else "")),
@@ -427,6 +428,7 @@ def _parse_settings(form, cur: dict) -> dict:
         "longitude": num("longitude", -180, 180, float, "Longitude"),
         "daytime_threshold": num("daytime_threshold", -18, 10, float, "Daytime threshold"),
         "daytime_safe": "daytime_safe" in form,
+        "detect_by_day": "detect_by_day" in form,
         "alpaca_strict_connect": "alpaca_strict_connect" in form,
         "history_days": num("history_days", 1, 3650, int, "History"),
         "mqtt": {

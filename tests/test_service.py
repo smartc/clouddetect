@@ -188,3 +188,20 @@ def test_alpaca_switch(worker, cfg):
     assert c.get("/api/v1/SWITCH/0/maxswitch").status_code == 400
     assert c.get("/api/v1/switch/0/MaxSwitch").status_code == 400
     assert c.put("/api/v1/switch/0/connected", data={"connected": "True"}).status_code == 400
+
+
+def test_detect_by_day(worker):
+    worker.settings.update({"daytime_threshold": -90})        # the sun is always "up"
+    run(worker)
+    assert worker.daytime and not worker.paused
+    assert worker.pred is not None and worker.state.state in ("clear", "cloudy")
+    assert worker.status()["sun_altitude"] is not None
+
+
+def test_detection_paused_by_day_when_off(worker):
+    worker.settings.update({"daytime_threshold": -90, "detect_by_day": False})
+    run(worker)
+    assert worker.paused and worker.pred is None
+    assert worker.state.state == "daytime" and worker.is_safe() is False
+    worker.settings.update({"daytime_safe": True})
+    assert worker.is_safe() is True

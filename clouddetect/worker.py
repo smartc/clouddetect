@@ -51,7 +51,8 @@ class Worker(threading.Thread):
         self.input_png: bytes | None = None        # what the model sees
         self.input_size = 0
         self.sun_alt: float | None = None
-        self.daytime = False
+        self.daytime = False      # sun above the threshold
+        self.paused = False       # daytime and detection by day is off
         self.last_cycle: float | None = None
         self.cycle_ms = 0.0
         self.cycle_error: str | None = None
@@ -130,6 +131,7 @@ class Worker(threading.Thread):
         self.sun_alt = elevation(Observer(float(s["latitude"]), float(s["longitude"])),
                                  datetime.now(timezone.utc))
         self.daytime = self.sun_alt > float(s["daytime_threshold"])
+        self.paused = self.daytime and not s.get("detect_by_day", True)
 
         f = self.source.fetch(s["image_url"], float(s["fetch_timeout"]),
                               bool(s["verify_ssl"]), float(s["stale_after"]))
@@ -139,10 +141,10 @@ class Worker(threading.Thread):
             self._decode(f.data)
 
         pred = None
-        if fresh and (f.is_new or force) and not self.daytime and self.model and self.image:
+        if fresh and (f.is_new or force) and not self.paused and self.model and self.image:
             pred = self._predict()
 
-        self.state.observe(now, daytime=self.daytime, fresh=fresh,
+        self.state.observe(now, daytime=self.paused, fresh=fresh,
                            reading=pred.is_cloudy if pred else None,
                            pending_count=int(s["pending_count"]), grace=float(s["grace_period"]))
 
@@ -245,7 +247,7 @@ class Worker(threading.Thread):
             "class_name": STATE_LABEL[st],
             "is_cloudy": None if st == "unknown" else st == "cloudy",
             "is_safe": self.state.is_safe(bool(s["daytime_safe"])),
-            "confidence": round(pred.confidence * 100, 1) if pred and not self.daytime else 0.0,
+            "confidence": round(pred.confidence * 100, 1) if pred and not self.paused else 0.0,
             "raw_class": pred.class_name if pred else None,
             "raw_is_cloudy": pred.is_cloudy if pred else None,
             "p_cloudy": round(pred.p_cloudy * 100, 1) if pred else None,
@@ -285,6 +287,7 @@ class Worker(threading.Thread):
             "interval": int(s["interval"]),
             "grace_period": int(s["grace_period"]),
             "daytime": self.daytime,
+            "paused": self.paused,
             "daytime_threshold": s["daytime_threshold"],
             "model_error": self.model_error,
             "model_info": info.as_dict() if info else None,

@@ -45,8 +45,13 @@
   <h3>Location and Daytime</h3>
   <label>Latitude<input type="number" name="latitude" step="any" value="{{ s.latitude }}"></label>
   <label>Longitude<input type="number" name="longitude" step="any" value="{{ s.longitude }}"></label>
-  <label>Daytime above sun altitude (&deg;)<small>Detection pauses while the sun is above this. -6 is civil
-    twilight, -12 nautical, -18 astronomical.</small>
+  <div class="switch-container">{{ toggle('detect_by_day', 'Detect by day', s.detect_by_day) }}</div>
+  <small>When on, images are scored day and night. When off, detection pauses while the sun is above the
+    threshold below and the state is Daytime. The models are trained mostly on night frames, so daytime
+    readings are less certain.</small>
+  <label>Daytime above sun altitude (&deg;)<small>Sun altitude that counts as day: -6 is civil twilight,
+    -12 nautical, -18 astronomical. Decides which training folder (daytime / nighttime) a frame goes in,
+    and when detection pauses if Detect by day is off.</small>
     <input type="number" name="daytime_threshold" min="-18" max="10" step="0.5" value="{{ s.daytime_threshold }}"></label>
   <label>History kept (days)<input type="number" name="history_days" min="1" max="3650" value="{{ s.history_days }}"></label>
 </div>
@@ -67,14 +72,14 @@
   <p class="muted">For deciding whether to image, rather than for safety.</p>
   <table class="data-table">
     <tr><th>Id</th><th>Name</th><th>Meaning</th></tr>
-    <tr><td>0</td><td>Cloudy</td><td>True when Cloudy, or Unknown (no fresh image past the grace period). False when Clear or Daytime.</td></tr>
+    <tr><td>0</td><td>Cloudy</td><td>True when Cloudy, or Unknown (no fresh image past the grace period). False when Clear (or by day, if daytime detection is off).</td></tr>
     <tr><td>1</td><td>Cloud probability</td><td>P(cloudy) of the latest reading, 0&ndash;100 %.</td></tr>
   </table>
   <h3>Options</h3>
   <p class="muted">The port and device names are set in <code>config.json</code>.</p>
   <div class="switch-container">{{ toggle('daytime_safe', 'SafetyMonitor safe by day', s.daytime_safe, danger=True) }}</div>
-  <small>When off, IsSafe is False while detection is paused for daylight. Turn on if an unsafe daytime
-    signal gets in the way, e.g. of dusk flats with the roof open.</small>
+  <small>Only matters when Detect by day is off. When off, IsSafe is False while detection is paused for
+    daylight. Turn on if an unsafe daytime signal gets in the way, e.g. of dusk flats with the roof open.</small>
   <div class="switch-container">{{ toggle('alpaca_strict_connect', 'Require Connect', s.alpaca_strict_connect) }}</div>
   <small>When on, IsSafe is False and switch reads fail with NotConnected until a client connects (strict
     ASCOM). When off, any client gets the real values, which tools that read without connecting

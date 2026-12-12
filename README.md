@@ -13,8 +13,9 @@ Every `interval` seconds (default 60):
 1. **Fetch** the image (`image_url`) using a conditional GET (ETag / If-Modified-Since). The
    image time is the `Last-Modified` header. The source is **Fresh**, **Stale** (server up,
    image older than `stale_after`) or **Unreachable**.
-2. **Score** a *new*, fresh image at night (sun above `daytime_threshold` = daytime, no
-   scoring). Same preprocessing as the old service: centre crop, 224×224 Lanczos, [-1, 1].
+2. **Score** a *new*, fresh image, day and night. With **Detect by day** off, scoring pauses
+   while the sun is above `daytime_threshold` and the state is Daytime. The threshold also
+   decides the training folder (daytime / nighttime). Same preprocessing as the old service: centre crop, 224×224 Lanczos, [-1, 1].
 3. **Debounce**: the confirmed state changes after `pending_count` consecutive new readings
    that disagree with it. The first reading after start-up, daytime or Unknown is adopted at once.
 4. **Grace period**: with no fresh image, the last confirmed state is held for
@@ -28,7 +29,7 @@ Every `interval` seconds (default 60):
 | Cloudy | False | true |
 | Held (grace period) | the held state's | the held state's |
 | Unknown | False | null |
-| Daytime | False (True if "Safe by day" is on) | false (as the old service) |
+| Daytime (only with Detect by day off) | False (True if "Safe by day" is on) | false (as the old service) |
 
 If the loop itself stalls for more than `max(300 s, 3 × interval)`, IsSafe reports False.
 
@@ -57,10 +58,14 @@ and Alpaca protocol) with no errors, issues or information messages.
 
 | Id | Name | Value |
 |---|---|---|
-| 0 | Cloudy | True when Cloudy, or Unknown (no fresh image past the grace period). False when Clear or Daytime |
+| 0 | Cloudy | True when Cloudy, or Unknown (no fresh image past the grace period). False when Clear (or Daytime, with Detect by day off) |
 | 1 | Cloud probability | P(cloudy) of the latest reading, 0–100 (step 0.1) |
 
 NINA lists read-only switches as gauges showing the raw value, so Cloudy reads 1 or 0.
+
+llamaWatch's Alpaca monitor has no switch-Id field, but the property can carry it: device
+type `switch`, property `getswitchvalue?Id=0`, threshold `0`, operator `equal`, safe when true
+(Cloudy = 0 counts as safe/clear).
 
 * **Connected** is tracked per device and ClientID, so one client disconnecting doesn't affect another.
 * **Require Connect** (off by default): when off, values are reported even to clients that never

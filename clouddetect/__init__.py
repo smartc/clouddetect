@@ -1,4 +1,4 @@
 """CloudDetect: ML clear/cloudy classification of allsky images, with a web UI,
 MQTT (Home Assistant) and an ASCOM Alpaca SafetyMonitor."""
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"

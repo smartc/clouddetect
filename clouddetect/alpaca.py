@@ -2,12 +2,14 @@
 management API and discovery.
 
 SafetyMonitor
-    IsSafe is the confirmed sky state: Clear is safe; Cloudy, Unknown (no fresh
-    image past the grace period) and, by default, Daytime are unsafe.  While the
+    IsSafe is the confirmed sky state: Clear is safe; Cloudy and Unknown (no fresh
+    image past the grace period) are unsafe.  With daytime detection off,
+    Daytime is unsafe unless "safe by day" is set.  While the
     grace period holds a state, the held state is reported.
 
 Switch (read-only), for "should I image?" decisions rather than safety:
-    0 Cloudy             True when Cloudy or Unknown; False when Clear or Daytime
+    0 Cloudy             True when Cloudy or Unknown; False when Clear (or Daytime, if
+                         detection is paused by day)
     1 Cloud probability  P(cloudy) of the latest reading, 0-100 %
 
 Connected is tracked per device and ClientID, so one client disconnecting
@@ -77,10 +79,10 @@ def switch_defs(worker) -> list[SwitchDef]:
 
     return [
         SwitchDef("Cloudy", "True when the confirmed sky state is Cloudy, or Unknown (no fresh image "
-                  "past the grace period). False when Clear or Daytime.",
+                  "past the grace period). False when Clear, or by day if daytime detection is off.",
                   lambda: 1.0 if state() in ("cloudy", "unknown") else 0.0),
         SwitchDef("Cloud probability", "Probability of cloud from the latest reading, in percent. "
-                  "Holds the last night-time reading by day.",
+                  "Holds the last reading while detection is paused by day.",
                   lambda: round(worker.pred.p_cloudy * 100, 1) if worker.pred else 0.0,
                   boolean=False, maximum=100.0, step=0.1),
     ]

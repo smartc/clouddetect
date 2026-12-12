@@ -54,7 +54,8 @@ DEFAULT_SETTINGS = {
     "latitude": 0.0,
     "longitude": 0.0,
     "daytime_threshold": -6.0,
-    "daytime_safe": False,   # what the Alpaca SafetyMonitor reports by day
+    "detect_by_day": True,   # keep scoring while the sun is up
+    "daytime_safe": False,   # what the Alpaca SafetyMonitor reports when detection is paused by day
     # Model
     "active_model": "",
     # Alpaca
