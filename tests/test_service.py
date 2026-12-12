@@ -235,6 +235,10 @@ def test_label_page(worker, cfg):
     assert c.post("/api/label", json={"file": f, "label": "Nope"}).status_code == 400
     j = c.post("/api/label/undo", json={}).get_json()
     assert j["undone"]["file"] == f and j["counts"]["clear"] == 0
+    j = c.post("/api/label/purge", json={"file": f}).get_json()
+    assert j["purged"][0] == f and j["counts"]["total"] == 0
+    assert not (worker.settings.training_dir() / f).exists()
+    assert c.post("/api/label/purge", json={"file": f}).status_code == 400
 
 
 def test_model_download_and_delete(worker, cfg):

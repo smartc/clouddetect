@@ -458,6 +458,18 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
                 out["undone"]["label"] = hand_labels.label_of(file)
         return jsonify(out)
 
+    @app.post("/api/label/purge")
+    def label_purge():
+        j = request.get_json(silent=True) or {}
+        try:
+            removed = hand_labels.purge(frames_dir(), str(j.get("file", "")), cfg.data_dir / "autolabel")
+        except (ValueError, FileNotFoundError) as e:
+            return jsonify({"error": str(e)}), 400
+        except OSError as e:
+            return jsonify({"error": f"could not delete: {e}"}), 500
+        log.info("Purged training frame: %s", ", ".join(removed))
+        return jsonify({**label_state(*label_args(j)), "purged": removed})
+
     @app.get("/label/frame/<sub>/<name>")
     def label_frame(sub, name):
         try:

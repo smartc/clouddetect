@@ -28,6 +28,7 @@ import logging
 import math
 import random
 import shutil
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -38,6 +39,7 @@ from PIL import Image, ImageOps
 
 log = logging.getLogger(__name__)
 THUMB = 32
+LOG_LOCK = threading.Lock()     # capture_log.json is also edited by the Label page's Purge
 
 
 @dataclass
@@ -172,6 +174,11 @@ class TrainingCapture:
 
     @staticmethod
     def _append(path: Path, entry: dict) -> None:
+        with LOG_LOCK:
+            TrainingCapture._append_locked(path, entry)
+
+    @staticmethod
+    def _append_locked(path: Path, entry: dict) -> None:
         data = []
         if path.exists():
             try:
@@ -184,3 +191,19 @@ class TrainingCapture:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2) + "\n")
         tmp.replace(path)
+
+
+def remove_from_log(log_file: Path, filename: str) -> None:
+    """Drop a frame's entries from a capture_log.json."""
+    with LOG_LOCK:
+        if not log_file.exists():
+            return
+        try:
+            data = json.loads(log_file.read_text())
+        except ValueError:
+            return
+        kept = [e for e in data if e.get("filename") != filename]
+        if len(kept) != len(data):
+            tmp = log_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(kept, indent=2) + "\n")
+            tmp.replace(log_file)

@@ -146,7 +146,8 @@ or both of:
 
 * **The Label page** (works with any camera): sort captured frames into Clear and Cloudy in
   the browser. <kbd>C</kbd> Clear, <kbd>X</kbd> Cloudy, <kbd>S</kbd> Skip, <kbd>U</kbd> Undo,
-  <kbd>Enter</kbd> accepts the model's call. "Model least sure first" shows the frames the
+  <kbd>Enter</kbd> accepts the model's call, <kbd>P</kbd> Purge deletes a bad frame (camera fault,
+  dew, glare) for good: the file, its capture-log entry, its label and any auto-label links. "Model least sure first" shows the frames the
   current model found hardest, which teach it the most. Labels go to `data/labels/hand/`
   (`Clear/`, `Cloudy/` and a `labels.jsonl` journal). A few hundred frames of each class,
   from different nights, moon phases and seasons, is a reasonable start.
