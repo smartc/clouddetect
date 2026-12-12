@@ -207,7 +207,11 @@ def cells(st: dict, alpaca: dict) -> dict[str, str]:
                                 f" · discovery: {alpaca['discovery']}"),
         "training": dot("gray", "Disabled") if not tr["enabled"] else (
             dot("red", f"Error: {tr['error']}") if tr["error"] else
-            dot("green", f"{tr['count']} saved since start") + escape(f" · last {tr['last_file'] or 'none yet'}")),
+            dot("green", f"{tr['count']} saved since start") + escape(
+                f" · last {tr['last_file'] or 'none yet'} · about every {dur(tr['interval'])}"
+                + (" · waiting for the sky to change" if tr["decision"] == "similar" else
+                   " · due" if tr["due"] else "")
+                + (f" · {tr['skipped_similar']} near-duplicates skipped" if tr["skipped_similar"] else ""))),
     }.items()}
 
 
@@ -521,7 +525,10 @@ def _parse_settings(form, cur: dict) -> dict:
         },
         "training": {
             "enabled": "training_enabled" in form,
-            "interval": round(num("training_interval_min", 1, 1440, float, "Capture interval") * 60),
+            "interval": round(num("training_interval_min", 10, 1440, float, "Average interval") * 60),
+            "min_gap": round(num("training_min_gap_min", 0, 1440, float, "Minimum gap") * 60),
+            "skip_similar": "training_skip_similar" in form,
+            "similar_within": round(num("training_similar_within_h", 0.5, 72, float, "Similar within") * 3600),
             "output_dir": form.get("training_dir", "").strip() or cur["training"]["output_dir"],
         },
     }

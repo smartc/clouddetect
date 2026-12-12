@@ -99,7 +99,18 @@ id to `mlclouddetect` and turn discovery on (Settings → MQTT), then stop mlClo
 
 Frames are saved to `data/training/{nighttime,daytime}/YYYYmmdd_HHMMSS.jpg` (UTC, image time),
 with `capture_log.json`, in the same layout as mlCloudDetect used, so frames captured by
-either work with `autolabel`. Only new frames are saved. Each frame is about 0.8 MB, so 96 a day is about 75 MB/day.
+either work with `autolabel`.
+
+Frames close together are near duplicates and add little, so capture is sparse and random:
+
+* About one frame per **average interval** (2 h by default), at random times, so captures
+  don't fall at the same times every night. Never two within the **minimum gap** (30 min).
+* **Skip near-duplicates**: when a capture is due but the frame looks like the last one saved
+  (same verdict, P(cloudy) within 0.15, and nearly the same 32 x 32 grayscale image), capture
+  waits for a frame that differs, for up to 6 h. Long clear or overcast spells add fewer
+  copies of the same sky, and changing skies get sampled.
+
+That is about 12 frames a day, roughly 10 MB.
 
 ## Install
 

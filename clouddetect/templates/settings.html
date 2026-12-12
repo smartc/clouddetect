@@ -111,9 +111,19 @@
 <div class="card tab" id="tab-training">
   <h2>Training Capture</h2>
   <div class="switch-container">{{ toggle('training_enabled', 'Training capture', s.training.enabled) }}</div>
-  <small>Saves a new frame every interval, by day and by night, with the model's verdict, for
-    <code>tools/autolabel</code> and retraining. When off, nothing is saved.</small>
-  <label>Capture interval (min)<input type="number" name="training_interval_min" min="1" max="1440" step="1" value="{{ s.training.interval / 60 }}"></label>
+  <small>Saves frames by day and by night, with the model's verdict, for labelling and retraining.
+    When off, nothing is saved.</small>
+  <label>Average interval (min)<small>Captures come at random times that average out to this,
+    so they don't land at the same times every night.</small>
+    <input type="number" name="training_interval_min" min="10" max="1440" step="1" value="{{ (s.training.interval / 60)|round|int }}"></label>
+  <label>Minimum gap (min)<small>Never two captures closer together than this.</small>
+    <input type="number" name="training_min_gap_min" min="0" max="1440" step="1" value="{{ (s.training.min_gap / 60)|round|int }}"></label>
+  <div class="switch-container">{{ toggle('training_skip_similar', 'Skip near-duplicates', s.training.skip_similar) }}</div>
+  <small>When a capture is due but the frame looks like the last one saved (same verdict, similar
+    cloud probability, nearly the same image), wait for one that differs. Long clear or overcast
+    spells then add fewer copies of the same sky.</small>
+  <label>Count as a near-duplicate within (hours)<small>After this long, a similar frame is saved anyway.</small>
+    <input type="number" name="training_similar_within_h" min="0.5" max="72" step="0.5" value="{{ s.training.similar_within / 3600 }}"></label>
   <label>Folder<small>Relative paths are inside the app folder. Frames go in <code>nighttime/</code> and
     <code>daytime/</code> below it.</small><input type="text" name="training_dir" value="{{ s.training.output_dir }}"></label>
 </div>
