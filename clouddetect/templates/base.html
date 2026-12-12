@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ version }}">
 </head>
 <body>
+<div class="page">
 <h1>CloudDetect</h1>
 <p class="page-sub">Version: {{ version }} &middot; machine-learning cloud detection from the allsky camera</p>
 <div class="nav">
@@ -28,6 +29,8 @@
   <div class="status-error" id="status-error" {% if not err %}hidden{% endif %}>{{ err }}</div>
 </div>
 {% block content %}{% endblock %}
+</div>
+<script src="{{ url_for('static', filename='starfield.js') }}?v={{ version }}"></script>
 <script>
 /* The page's one poll: fills every [data-cell] from /api/status, then tells
    the page (a "cd-status" event) so it needn't poll for the same data. */
