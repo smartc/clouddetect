@@ -36,8 +36,9 @@ If the loop itself stalls for more than `max(300 s, 3 × interval)`, IsSafe repo
 
 `https://clouddetect.example.com` (Apache proxy to `127.0.0.1:8091`).
 
-* **Dashboard**: latest frame, model input, scores, confirmed state, pending change, grace
-  period, 24 h history, source / model / MQTT / Alpaca / training status.
+* **Dashboard**: latest frame, model input, sun and moon (next sunset, sunrise, moonrise,
+  moonset, moon phase), scores, confirmed state, pending change, grace period, live Alpaca
+  values, 24 h history, source / model / MQTT / training status.
 * **Models**: dated models with age and validation accuracy. **Activate** swaps the model
   live, with no restart. **Compare** scores the current frame with every model. **Import**
   takes an `.onnx` (plus its `.onnx.data`, if any) and embeds the weights.
@@ -57,10 +58,9 @@ and Alpaca protocol) with no errors, issues or information messages.
 | Id | Name | Value |
 |---|---|---|
 | 0 | Cloudy | True when Cloudy, or Unknown (no fresh image past the grace period). False when Clear or Daytime |
-| 1 | Clear | True only when Clear (fresh or held) |
-| 2 | Cloud probability | P(cloudy) of the latest reading, 0–100 (step 0.1) |
-| 3 | Image fresh | True when the latest image is fresh |
-| 4 | Daytime | True while detection is paused for daylight |
+| 1 | Cloud probability | P(cloudy) of the latest reading, 0–100 (step 0.1) |
+
+NINA lists read-only switches as gauges showing the raw value, so Cloudy reads 1 or 0.
 
 * **Connected** is tracked per device and ClientID, so one client disconnecting doesn't affect another.
 * **Require Connect** (off by default): when off, values are reported even to clients that never

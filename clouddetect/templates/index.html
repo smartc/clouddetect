@@ -26,6 +26,22 @@
 </div>
 
 <div class="card">
+  <h2>Sun and Moon</h2>
+  <div class="sky-ephem">
+    <table class="status-table">
+      <tr><th>Sunset</th><td data-cell="sunset">{{ c.sunset|safe }}</td></tr>
+      <tr><th>Sunrise</th><td data-cell="sunrise">{{ c.sunrise|safe }}</td></tr>
+      <tr><th>Moonrise</th><td data-cell="moonrise">{{ c.moonrise|safe }}</td></tr>
+      <tr><th>Moonset</th><td data-cell="moonset">{{ c.moonset|safe }}</td></tr>
+      <tr><th>Moon</th><td data-cell="moon_now">{{ c.moon_now|safe }}</td></tr>
+      <tr><th>Moon phase</th><td data-cell="moon_phase">{{ c.moon_phase|safe }}</td></tr>
+    </table>
+    <div class="moon-wrap" data-cell="moon_icon">{{ c.moon_icon|safe }}</div>
+  </div>
+  <p class="muted">Next events for the location set in Settings, in this server's time zone.</p>
+</div>
+
+<div class="card">
   <h2>Detection</h2>
   <table class="status-table">
     <tr><th>Confirmed state</th><td data-cell="sky">{{ c.sky|safe }}</td></tr>

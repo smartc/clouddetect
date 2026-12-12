@@ -144,5 +144,10 @@ input:focus { outline: 2px solid #74b9ff; outline-offset: 1px; }
 .alpaca-table td:first-child { white-space: nowrap; }
 .alpaca-table td:last-child { color: #b0b0b0; font-size: 0.85em; }
 
+.sky-ephem { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.sky-ephem table { flex: 1 1 420px; margin-bottom: 0; }
+.moon-wrap { flex: 0 0 auto; padding: 0 24px; }
+.moon-icon { width: 96px; height: 96px; display: block; }
+
 /* Models */
 .form-grid { max-width: 640px; }

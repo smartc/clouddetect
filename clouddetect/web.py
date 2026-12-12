@@ -13,6 +13,7 @@ from markupsafe import Markup, escape
 
 from . import __version__
 from .alpaca import switch_defs
+from .sky import Ephemeris
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +137,31 @@ def switch_cells(switches) -> dict[str, Markup]:
     return out
 
 
+def when(t: datetime | None, now: datetime) -> Markup:
+    """'Today 17:33 · in 6h 59m' for an event time, or a dash."""
+    if t is None:
+        return Markup("None in the next 3 days")
+    days = (t.date() - now.date()).days
+    day = "Today" if days == 0 else "Tomorrow" if days == 1 else t.strftime("%a")
+    mins = int((t - now).total_seconds() // 60)
+    rel = f"in {mins // 60}h {mins % 60:02d}m" if mins >= 60 else f"in {mins}m"
+    return Markup(f"{day} {t.strftime('%H:%M')} <span class=\"muted\">&middot; {rel}</span>")
+
+
+def sky_cells(e: dict) -> dict[str, Markup]:
+    ph = e["phase"]
+    return {
+        "sunset": when(e["sunset"], e["now"]),
+        "sunrise": when(e["sunrise"], e["now"]),
+        "moonrise": when(e["moonrise"], e["now"]),
+        "moonset": when(e["moonset"], e["now"]),
+        "moon_phase": escape(f"{ph['name']}, {ph['illumination'] * 100:.0f}% lit, "
+                             f"{ph['age_days']:.1f} days old"),
+        "moon_now": dot("blue", "Above the horizon") if e["moon_up"] else dot("gray", "Below the horizon"),
+        "moon_icon": Markup(e["svg"]),
+    }
+
+
 def cells(st: dict, alpaca: dict) -> dict[str, str]:
     """Every value a page shows that changes: key -> finished HTML."""
     src = st["source"]
@@ -210,12 +236,16 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
 
     switches = switch_defs(worker)
+    ephemeris = Ephemeris()
 
     def snapshot():
         st = worker.status()
         a = alpaca_info()
         c = cells(st, a)
         c.update({k: str(v) for k, v in switch_cells(switches).items()})
+        s = worker.settings.snapshot()
+        c.update({k: str(v) for k, v in sky_cells(ephemeris.get(float(s["latitude"]),
+                                                                float(s["longitude"]))).items()})
         return st, a, c
 
     @app.context_processor

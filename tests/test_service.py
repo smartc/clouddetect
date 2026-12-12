@@ -155,23 +155,22 @@ def test_alpaca_switch(worker, cfg):
     worker.state.confirmed, worker.state.daytime = True, False   # cloudy
     c = alpaca.create_app(worker, cfg).test_client()
     g = lambda m, **q: c.get(f"/api/v1/switch/0/{m}", query_string=q).get_json()  # noqa: E731
-    assert g("maxswitch")["Value"] == 5
+    assert g("maxswitch")["Value"] == 2
     assert g("getswitchname", Id=0)["Value"] == "Cloudy"
+    assert g("getswitchname", Id=1)["Value"] == "Cloud probability"
     assert g("getswitch", Id=0)["Value"] is True and g("getswitchvalue", Id=0)["Value"] == 1.0
-    assert g("getswitch", Id=1)["Value"] is False                  # Clear
-    p = g("getswitchvalue", Id=2)["Value"]
-    assert 0 <= p <= 100 and g("maxswitchvalue", Id=2)["Value"] == 100.0
-    assert g("getswitch", Id=3)["Value"] is True                   # image fresh
+    p = g("getswitchvalue", Id=1)["Value"]
+    assert 0 <= p <= 100 and g("maxswitchvalue", Id=1)["Value"] == 100.0
     assert g("canwrite", Id=0)["Value"] is False and g("canasync", Id=0)["Value"] is False
-    # unknown counts as cloudy; clear flips both
+    # unknown counts as cloudy; clear and daytime don't
     worker.state.confirmed = None
-    assert g("getswitch", Id=0)["Value"] is True and g("getswitch", Id=1)["Value"] is False
+    assert g("getswitch", Id=0)["Value"] is True
     worker.state.confirmed = False
-    assert g("getswitch", Id=0)["Value"] is False and g("getswitch", Id=1)["Value"] is True
+    assert g("getswitch", Id=0)["Value"] is False
     worker.state.daytime = True
-    assert g("getswitch", Id=0)["Value"] is False and g("getswitch", Id=4)["Value"] is True
+    assert g("getswitch", Id=0)["Value"] is False
     # errors
-    assert g("getswitch", Id=9)["ErrorNumber"] == 0x401
+    assert g("getswitch", Id=2)["ErrorNumber"] == 0x401
     assert c.get("/api/v1/switch/0/getswitch").status_code == 400
     assert c.get("/api/v1/switch/0/getswitch?Id=x").status_code == 400
     r = c.put("/api/v1/switch/0/setswitch", data={"Id": "0", "State": "True"}).get_json()
@@ -179,7 +178,7 @@ def test_alpaca_switch(worker, cfg):
     assert c.put("/api/v1/switch/0/setswitch", data={"Id": "0"}).status_code == 400
     assert c.put("/api/v1/switch/0/setswitchvalue", data={"Id": "0", "Value": "x"}).status_code == 400
     ds = {d["Name"]: d["Value"] for d in g("devicestate")["Value"]}
-    assert "GetSwitch0" in ds and "GetSwitchValue4" in ds and "TimeStamp" in ds
+    assert "GetSwitch0" in ds and "GetSwitchValue1" in ds and "GetSwitch2" not in ds and "TimeStamp" in ds
     # strict connect
     worker.settings.update({"alpaca_strict_connect": True})
     assert g("getswitch", Id=0, ClientID=3)["ErrorNumber"] == 0x407

@@ -8,10 +8,7 @@ SafetyMonitor
 
 Switch (read-only), for "should I image?" decisions rather than safety:
     0 Cloudy             True when Cloudy or Unknown; False when Clear or Daytime
-    1 Clear              True only when Clear (fresh or held)
-    2 Cloud probability  P(cloudy) of the latest reading, 0-100 %
-    3 Image fresh        True when the latest image is fresh
-    4 Daytime            True while detection is paused for daylight
+    1 Cloud probability  P(cloudy) of the latest reading, 0-100 %
 
 Connected is tracked per device and ClientID, so one client disconnecting
 doesn't disconnect another.  With ``alpaca_strict_connect`` off (the default),
@@ -82,17 +79,10 @@ def switch_defs(worker) -> list[SwitchDef]:
         SwitchDef("Cloudy", "True when the confirmed sky state is Cloudy, or Unknown (no fresh image "
                   "past the grace period). False when Clear or Daytime.",
                   lambda: 1.0 if state() in ("cloudy", "unknown") else 0.0),
-        SwitchDef("Clear", "True only when the confirmed sky state is Clear (including a Clear "
-                  "state held through the grace period).",
-                  lambda: 1.0 if state() == "clear" else 0.0),
         SwitchDef("Cloud probability", "Probability of cloud from the latest reading, in percent. "
                   "Holds the last night-time reading by day.",
                   lambda: round(worker.pred.p_cloudy * 100, 1) if worker.pred else 0.0,
                   boolean=False, maximum=100.0, step=0.1),
-        SwitchDef("Image fresh", "True when the latest allsky image is fresh (reachable and recent).",
-                  lambda: 1.0 if worker.source.status == "fresh" else 0.0),
-        SwitchDef("Daytime", "True while the sun is above the daytime threshold and detection is paused.",
-                  lambda: 1.0 if state() == "daytime" else 0.0),
     ]
 
 
