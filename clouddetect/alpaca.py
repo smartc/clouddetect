@@ -352,8 +352,8 @@ def create_app(worker, cfg) -> Flask:
 class DiscoveryResponder(threading.Thread):
     """Answers Alpaca discovery broadcasts on UDP 32227.
 
-    Binds with SO_REUSEADDR/SO_REUSEPORT so it can share the port with other
-    Alpaca servers on this host; that only works if they set the same options.
+    Binds with SO_REUSEADDR so it can share the port with other Alpaca servers
+    on this host; that only works if they set SO_REUSEADDR too.
     If the port is held exclusively, it retries every minute."""
 
     def __init__(self, alpaca_port: int):
@@ -371,9 +371,10 @@ class DiscoveryResponder(threading.Thread):
         while not self._stop.is_set():
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
+                # SO_REUSEADDR only: on Linux it lets sockets of different users share a
+                # UDP port, and every sharer receives each broadcast.  SO_REUSEPORT would
+                # need the same user and would load-balance unicast probes instead.
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                if hasattr(socket, "SO_REUSEPORT"):
-                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
                 sock.bind(("", DISCOVERY_PORT))
             except OSError as e:
                 sock.close()

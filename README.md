@@ -66,7 +66,7 @@ and Alpaca protocol) with no errors, issues or information messages.
 * **Require Connect** (off by default): when off, values are reported even to clients that never
   connected. llamaWatch's Alpaca monitors read that way. When on, IsSafe is False and switch
   reads return NotConnected until the client connects.
-* **Discovery** (UDP 32227) is shared using SO_REUSEADDR/SO_REUSEPORT. llamaWatch binds the
+* **Discovery** (UDP 32227) is shared using SO_REUSEADDR. llamaWatch binds the
   port exclusively, so on this host discovery reports "port held" and retries each minute.
   Add the devices by address (`192.168.1.50:11112`) until llamaWatch shares the port too.
 
