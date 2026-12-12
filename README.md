@@ -139,3 +139,8 @@ it would not exist without his work.
 MQTT and Home Assistant integration, the ONNX port, and the training and auto-labelling
 tools were developed in [smartc/mlCloudDetect](https://github.com/smartc/mlCloudDetect),
 which is still the place to train models for CloudDetect.
+
+## License
+
+Copyright (C) 2026 Corey Smart. Released under the GNU General Public License v3.0 or later;
+see [LICENSE](LICENSE).
