@@ -3,8 +3,8 @@
 Machine-learning clear/cloudy detection from the allsky camera, with a web UI, MQTT
 (Home Assistant) and an ASCOM Alpaca SafetyMonitor. A ground-up rework of
 [mlCloudDetect](https://github.com/smartc/mlCloudDetect). It can run on a different
-machine from the camera, fetching the image over HTTP (e.g. from indi-allsky), so the camera host going offline no longer takes the
-detector down with it.
+machine from the camera, fetching the image over HTTP (e.g. from indi-allsky), so the camera
+host going offline no longer takes the detector down with it.
 
 ## How it works
 
