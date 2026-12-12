@@ -235,3 +235,33 @@ def test_label_page(worker, cfg):
     assert c.post("/api/label", json={"file": f, "label": "Nope"}).status_code == 400
     j = c.post("/api/label/undo", json={}).get_json()
     assert j["undone"]["file"] == f and j["counts"]["clear"] == 0
+
+
+def test_model_download_and_delete(worker, cfg):
+    run(worker)
+    names = [i.name for i in worker.registry.list()]
+    if len(names) < 2:
+        pytest.skip("needs two models")
+    info = lambda: {"enabled": True, "port": 11112, "clients": 0, "discovery": "off"}  # noqa: E731
+    c = web.create_app(worker, cfg, info).test_client()
+    active = worker.settings.get("active_model")
+    other = next(n for n in names if n != active)
+
+    r = c.get(f"/models/download/{other}")
+    assert r.status_code == 200 and r.data == (cfg.models_dir / other).read_bytes()
+    assert "attachment" in r.headers["Content-Disposition"] and other in r.headers["Content-Disposition"]
+    assert c.get("/models/download/..%2Fconfig.json").status_code == 404
+    assert c.get("/models/download/labels.txt").status_code == 404
+
+    r = c.post("/models/delete", data={"name": active})
+    assert r.status_code == 303 and "error=" in r.headers["Location"]
+    assert (cfg.models_dir / active).exists()
+
+    (cfg.models_dir / other).with_suffix(".json").write_text("{}")
+    r = c.post("/models/delete", data={"name": other})
+    assert r.status_code == 303 and "msg=" in r.headers["Location"]
+    assert not (cfg.models_dir / other).exists()
+    assert not (cfg.models_dir / other).with_suffix(".json").exists()
+    assert other not in [i.name for i in worker.registry.list()]
+    assert "error=" in c.post("/models/delete", data={"name": other}).headers["Location"]
+    assert "error=" in c.post("/models/delete", data={"name": "../config.json"}).headers["Location"]

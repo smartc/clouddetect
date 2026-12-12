@@ -6,26 +6,33 @@
   <h2>Models</h2>
   <p class="muted">Activating a model takes effect at once: the current image is scored with it and the
     result counts as a reading. <strong>Compare</strong> scores the current image with every model without
-    changing anything.</p>
+    changing anything. <strong>Download</strong> saves the <code>.onnx</code> file, which Import takes back;
+    <strong>Delete</strong> removes a model and its details from the server (not the active one).</p>
   <div class="table-wrap">
   <table class="data-table" id="model-table">
     <tr><th>Model</th><th>Trained</th><th>Age</th><th>Val. acc.</th><th>Size</th>
         <th class="cmp">Verdict</th><th class="cmp">P(cloudy)</th><th class="cmp">Time</th><th></th></tr>
     {% for m in models %}
     <tr data-model="{{ m.name }}">
-      <td>{% if m.name == active %}<span class="status-indicator green"></span>{% endif %}<code>{{ m.name }}</code>
+      <td class="nowrap">{% if m.name == active %}<span class="status-indicator green"></span>{% endif %}<code>{{ m.name }}</code>
         {% if m.notes %}<br><small class="muted">{{ m.notes }}</small>{% endif %}</td>
       <td class="nowrap">{{ m.trained or '&mdash;'|safe }}</td>
       <td class="num">{% if m.age_days is not none %}{{ m.age_days }} d{% else %}&mdash;{% endif %}</td>
       <td class="num">{% if m.val_acc %}{{ m.val_acc }}%{% else %}&mdash;{% endif %}</td>
       <td class="num">{{ '%.1f'|format(m.size / 1048576) }} MB</td>
-      <td class="cmp" data-f="verdict">&mdash;</td>
+      <td class="cmp nowrap" data-f="verdict">&mdash;</td>
       <td class="cmp num" data-f="p">&mdash;</td>
       <td class="cmp num" data-f="ms">&mdash;</td>
-      <td>{% if m.name == active %}<span class="muted">Active</span>{% else %}
+      <td class="nowrap">{% if m.name == active %}<span class="muted">Active</span>{% else %}
         <form method="post" action="{{ url_for('models_activate') }}" class="inline">
           <input type="hidden" name="name" value="{{ m.name }}">
-          <button class="tbtn primary" type="submit">Activate</button></form>{% endif %}</td>
+          <button class="tbtn primary" type="submit">Activate</button></form>{% endif %}
+        <a class="tbtn" href="{{ url_for('models_download', name=m.name) }}" download
+           title="Download {{ m.name }}">Download</a>
+        {% if m.name != active %}<form method="post" action="{{ url_for('models_delete') }}" class="inline"
+          data-confirm="Delete {{ m.name }} from the server? Download it first if you might want it back.">
+          <input type="hidden" name="name" value="{{ m.name }}">
+          <button class="tbtn danger" type="submit">Delete</button></form>{% endif %}</td>
     </tr>
     {% else %}
     <tr><td colspan="9" class="muted">No models yet. Import one below.</td></tr>
@@ -56,6 +63,8 @@
 
 {% block scripts %}
 <script>
+document.querySelectorAll('form[data-confirm]').forEach(f =>
+  f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
 (() => {
   const btn = document.getElementById('compare'), msg = document.getElementById('compare-msg');
   btn.addEventListener('click', async () => {

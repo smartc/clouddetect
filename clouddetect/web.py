@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_file, url_for
 from markupsafe import Markup, escape
 from PIL import Image
 
@@ -285,6 +285,30 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
             return redirect(url_for("models_page", error=f"Could not load {name}: {e}"), 303)
         log.info("Model %s activated from the web UI", name)
         return redirect(url_for("models_page", msg=f"{name} is now active"), 303)
+
+    @app.get("/models/download/<name>")
+    def models_download(name):
+        try:
+            path = worker.registry.path(name)
+        except FileNotFoundError:
+            abort(404)
+        return send_file(path, mimetype="application/octet-stream", as_attachment=True,
+                         download_name=name)
+
+    @app.post("/models/delete")
+    def models_delete():
+        name = request.form.get("name", "")
+        if name == worker.settings.get("active_model"):
+            return redirect(url_for("models_page", error=f"{name} is the active model: activate another "
+                                                         "one before deleting it"), 303)
+        try:
+            worker.registry.delete(name)
+        except FileNotFoundError:
+            return redirect(url_for("models_page", error=f"No model {name}"), 303)
+        except OSError as e:
+            return redirect(url_for("models_page", error=f"Could not delete {name}: {e}"), 303)
+        log.info("Model %s deleted from the web UI", name)
+        return redirect(url_for("models_page", msg=f"Deleted {name}"), 303)
 
     @app.post("/models/import")
     def models_import():

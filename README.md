@@ -42,7 +42,8 @@ If the loop itself stalls for more than `max(300 s, 3 × interval)`, IsSafe repo
   values, 24 h history, source / model / MQTT / training status.
 * **Models**: dated models with age and validation accuracy. **Activate** swaps the model
   live, with no restart. **Compare** scores the current frame with every model. **Import**
-  takes an `.onnx` (plus its `.onnx.data`, if any) and embeds the weights.
+  takes an `.onnx` (plus its `.onnx.data`, if any) and embeds the weights. **Download** saves a
+  model's `.onnx`; **Delete** removes a model and its sidecar (not the active one).
 * **Label**: sort captured frames into Clear and Cloudy for training (see *Training a model*).
 * **Settings**: image URL, timing, grace period, location, Alpaca options, MQTT,
   training capture. Saved to `data/settings.json` and applied from the next cycle.
