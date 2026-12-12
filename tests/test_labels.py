@@ -1,0 +1,68 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from PIL import Image
+
+from clouddetect.labels import HandLabels
+
+
+@pytest.fixture
+def frames(tmp_path):
+    root = tmp_path / "training"
+    for sub, base, confs in (("nighttime", datetime(2026, 1, 10, 6, tzinfo=timezone.utc), [55.0, 99.0, 70.0]),
+                             ("daytime", datetime(2026, 1, 10, 19, tzinfo=timezone.utc), [None])):
+        (root / sub).mkdir(parents=True)
+        log = []
+        for k, conf in enumerate(confs):
+            t = base + timedelta(minutes=15 * k)
+            name = f"{t:%Y%m%d_%H%M%S}.jpg"
+            Image.new("RGB", (32, 32)).save(root / sub / name)
+            if conf is not None:
+                log.append({"filename": name, "class_name": "Cloudy", "confidence": conf})
+        (root / sub / "capture_log.json").write_text(json.dumps(log))
+    return root
+
+
+def test_queue_orders_and_filters(tmp_path, frames):
+    h = HandLabels(tmp_path / "hand")
+    unsure = [f["file"] for f in h.queue(frames, order="unsure")]
+    assert unsure[0].endswith("060000.jpg") and unsure[-1].startswith("daytime/")   # 55% first, unscored last
+    assert [f["file"] for f in h.queue(frames, order="newest")][0].startswith("daytime/")
+    assert all(f["period"] == "night" for f in h.queue(frames, period="night"))
+    assert len(h.queue(frames, n=2)) == 2
+    first = unsure[0]
+    assert first not in [f["file"] for f in h.queue(frames, exclude={first})]
+
+
+def test_label_relabel_undo_and_links(tmp_path, frames):
+    h = HandLabels(tmp_path / "hand")
+    f = h.queue(frames, order="oldest")[0]["file"]
+    name = f.split("/")[1]
+    h.set(frames, f, "Clear")
+    assert (tmp_path / "hand" / "Clear" / name).exists()
+    assert f not in [q["file"] for q in h.queue(frames)]
+    h.set(frames, f, "Cloudy")                       # relabel moves the link
+    assert not (tmp_path / "hand" / "Clear" / name).exists()
+    assert (tmp_path / "hand" / "Cloudy" / name).exists()
+    assert h.counts(frames) == {"clear": 0, "cloudy": 1, "skipped": 0, "remaining": 3, "total": 4}
+    assert h.undo(frames) == f                       # back to Clear
+    assert h.label_of(f) == "Clear" and (tmp_path / "hand" / "Clear" / name).exists()
+    # the journal survives a restart
+    assert HandLabels(tmp_path / "hand").label_of(f) == "Clear"
+    assert h.undo(frames) == f and h.label_of(f) is None
+    assert not any((tmp_path / "hand" / c / name).exists() for c in ("Clear", "Cloudy"))
+    assert h.undo(frames) is None
+
+
+def test_skip_is_not_linked_and_paths_are_checked(tmp_path, frames):
+    h = HandLabels(tmp_path / "hand")
+    f = h.queue(frames)[0]["file"]
+    h.set(frames, f, "Skip")
+    assert h.counts(frames)["skipped"] == 1
+    assert not list((tmp_path / "hand").glob("*/*.jpg"))
+    for bad in ("../etc/passwd", "nighttime/../../x.jpg", "other/20260110_060000.jpg", "nighttime/nope.jpg"):
+        with pytest.raises((ValueError, FileNotFoundError)):
+            h.set(frames, bad, "Clear")
+    with pytest.raises(ValueError):
+        h.set(frames, f, "Maybe")

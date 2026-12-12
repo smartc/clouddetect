@@ -205,3 +205,21 @@ def test_detection_paused_by_day_when_off(worker):
     assert worker.state.state == "daytime" and worker.is_safe() is False
     worker.settings.update({"daytime_safe": True})
     assert worker.is_safe() is True
+
+
+def test_label_page(worker, cfg):
+    run(worker)                                   # captures one training frame
+    info = lambda: {"enabled": True, "port": 11112, "clients": 0, "discovery": "off"}  # noqa: E731
+    c = web.create_app(worker, cfg, info).test_client()
+    assert c.get("/label").status_code == 200
+    j = c.post("/api/label/queue", json={}).get_json()
+    assert j["counts"]["total"] == 1 and len(j["queue"]) == 1
+    f = j["queue"][0]["file"]
+    img = c.get(f"/label/frame/{f}?w=200")
+    assert img.status_code == 200 and img.mimetype == "image/jpeg"
+    assert c.get("/label/frame/nighttime/..%2Fsettings.json").status_code == 404
+    j = c.post("/api/label", json={"file": f, "label": "Clear"}).get_json()
+    assert j["counts"]["clear"] == 1 and not j["queue"] and j["recent"][0]["label"] == "Clear"
+    assert c.post("/api/label", json={"file": f, "label": "Nope"}).status_code == 400
+    j = c.post("/api/label/undo", json={}).get_json()
+    assert j["undone"]["file"] == f and j["counts"]["clear"] == 0

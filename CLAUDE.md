@@ -11,6 +11,7 @@ CloudDetect: ML clear/cloudy detection service (web UI, MQTT, Alpaca SafetyMonit
 - `clouddetect/alpaca.py`: Alpaca SafetyMonitor + management + discovery. Its `lock` is not reentrant: never call `reply()` while holding it.
 - `clouddetect/web.py` + `templates/` + `static/`: UI. Values that change are formatted server-side in `cells()`. Pages fill `[data-cell]` from `/api/status` (one poll per page).
 - `clouddetect/train/`: offline model building (autolabel, build-dataset, train, evaluate; CLI in `__main__.py`). `trainer.py` and `evaluate.py` must use `models.preprocess`, so training matches the service. Only `train`/`evaluate`/`ha-stats` need `requirements-training.txt`; keep torch/sklearn imports out of the service's import path.
+- `clouddetect/labels.py` + `templates/label.html`: hand labelling. The Label page is the one exception to "one poll per page": it fetches `/api/label/*` JSON on each keypress, for speed.
 - `config.json` (deployment, restart to apply) vs `data/settings.json` (web-editable, applied next cycle; holds the MQTT password, mode 600).
 
 ## Conventions

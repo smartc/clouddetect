@@ -43,6 +43,7 @@ If the loop itself stalls for more than `max(300 s, 3 × interval)`, IsSafe repo
 * **Models**: dated models with age and validation accuracy. **Activate** swaps the model
   live, with no restart. **Compare** scores the current frame with every model. **Import**
   takes an `.onnx` (plus its `.onnx.data`, if any) and embeds the weights.
+* **Label**: sort captured frames into Clear and Cloudy for training (see *Training a model*).
 * **Settings**: image URL, timing, grace period, location, Alpaca options, MQTT,
   training capture. Saved to `data/settings.json` and applied from the next cycle.
 
@@ -128,8 +129,17 @@ elsewhere go in with `import-model`.
 
 ## Training a model
 
-The pipeline turns captured frames into a new model without hand labelling. Labels come from
-sensors the model doesn't depend on: indi-allsky star counts and an IR sky-temperature sensor.
+The pipeline turns captured frames into a new model. Training frames need labels, from either
+or both of:
+
+* **The Label page** (works with any camera): sort captured frames into Clear and Cloudy in
+  the browser. <kbd>C</kbd> Clear, <kbd>X</kbd> Cloudy, <kbd>S</kbd> Skip, <kbd>U</kbd> Undo,
+  <kbd>Enter</kbd> accepts the model's call. "Model least sure first" shows the frames the
+  current model found hardest, which teach it the most. Labels go to `data/labels/hand/`
+  (`Clear/`, `Cloudy/` and a `labels.jsonl` journal). A few hundred frames of each class,
+  from different nights, moon phases and seasons, is a reasonable start.
+* **`autolabel`** (needs sensor data): labels frames from independent sensors, indi-allsky
+  star counts and/or an IR sky-temperature sensor. See *Labeling sources* below.
 
 ```bash
 python3 -m venv .venv-train
@@ -138,6 +148,8 @@ python3 -m venv .venv-train
 cp labeling.example.json data/labeling.json   # your sources; see below
 ```
 
+Steps 1 to 3 are for `autolabel`; skip them if you only label by hand.
+
 1. **(Optional) Home Assistant statistics** fill gaps in the minute data with hourly
    min/mean/max: `python -m clouddetect ha-stats [--days 120]`.
 2. **Label**: `python -m clouddetect autolabel` reads `data/training/` and writes
@@ -145,8 +157,9 @@ cp labeling.example.json data/labeling.json   # your sources; see below
 3. **Spot-check**: `python -m clouddetect contact-sheet data/autolabel/<date> --label Clear`
    (also `--period`, `--reason`, `-n`, `--seed`).
 4. **Build the set**: `python -m clouddetect build-dataset --autolabel data/autolabel/<date>
-   [--hand DIR ...] [--night-only]`. Hold frames are skipped; `--hand` adds folders you sorted
-   into `Clear/` and `Cloudy/` yourself.
+   [--hand data/labels/hand ...] [--night-only]`, or `--hand` alone for hand labels only. Hold
+   frames are skipped; `--hand` takes the Label page's folder or any folder sorted into `Clear/`
+   and `Cloudy/`.
 5. **Train**: `python -m clouddetect train data/datasets/<date>` fine-tunes MobileNetV3-Small
    and adds `models/model.<today>.onnx` with a sidecar of its training details. With a few
    thousand images, `--unfreeze --epochs 25 --lr 0.0005 --patience 6` trains every layer.
@@ -174,11 +187,21 @@ Notes:
 | `indi_allsky.timezone` | IANA zone of the indi-allsky host (it stores local times) |
 | `ir_readings` | Folder of `*.jsonl[.gz]`, one `{"time", "ambient", "sky"}` object per line (deg C) |
 | `home_assistant` | `url`, `token_file`, `entities` (stars, ambient, sky) for `ha-stats` and the hourly fallback |
-| `rules` | Overrides for any threshold in `clouddetect/train/autolabel.py` `DEFAULTS` |
+| `rules` | Overrides for any threshold in `clouddetect/train/autolabel.py` `DEFAULTS`, e.g. `{"night_sources": "stars"}` |
 
-The IR signal is the excess (ambient - sky) - 0.58 x ambient. A night frame is Clear only
-when stars and IR both say clear over +/- 15 minutes; Cloudy when one says cloudy and the other
-doesn't say clear; anything else is Hold. Thresholds change with the season (`season_by_month`
+Every source is optional, but night labels need star counts or IR, and day labels need IR.
+`rules.night_sources` says which to trust at night:
+
+| `night_sources` | Use when | Night Clear needs |
+|---|---|---|
+| `both` (default) | You have star counts and IR | Both say clear |
+| `stars` | indi-allsky only, no IR sensor | 1.25 x the usual star count (nothing cross-checks it) |
+| `ir` | IR sensor only | IR excess 3 deg C beyond the usual threshold |
+| `available` | Coverage of one source has gaps | Both where both have data, else the stricter one-source rule |
+
+The IR signal is the excess (ambient - sky) - 0.58 x ambient. With `both`, a night frame is
+Clear only when stars and IR both say clear over +/- 15 minutes; Cloudy when one says cloudy
+and the other doesn't say clear; anything else is Hold. Thresholds change with the season (`season_by_month`
 is northern-hemisphere by default) and the star threshold drops while the moon is up. Daytime
 uses IR alone with stricter thresholds.
 

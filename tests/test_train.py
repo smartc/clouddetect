@@ -60,6 +60,31 @@ def test_decide_rules():
     assert d("day", None, None, None, None, 10, 30, 7) == "Hold"
 
 
+def test_single_source_rules():
+    rules = dict(RULES, night_sources="stars")
+    d = lambda *a, r=rules: autolabel.decide(*a, r)[0]  # noqa: E731
+    # stars alone: 1.25 x 800 = 1000 needed for Clear (January, moon down)
+    assert d("night", 1100, 1500, None, None, -10, -30, 1) == "Clear"
+    assert d("night", 900, 1200, None, None, -10, -30, 1) == "Hold"
+    assert d("night", 5, 20, None, None, -10, -30, 1) == "Cloudy"
+    # the default rule never calls Clear from stars alone
+    assert autolabel.decide("night", 1100, 1500, None, None, -10, -30, 1, RULES)[0] == "Hold"
+    ir = dict(RULES, night_sources="ir")
+    assert d("night", None, None, 30, 33, -10, -30, 1, r=ir) == "Clear"       # >= 26 + 3
+    assert d("night", None, None, 27, 30, -10, -30, 1, r=ir) == "Hold"
+    assert d("night", None, None, 5, 11, -10, -30, 1, r=ir) == "Cloudy"       # <= 15 - 3
+    av = dict(RULES, night_sources="available")
+    assert d("night", 1100, 1500, None, None, -10, -30, 1, r=av) == "Clear"   # stars alone
+    assert d("night", 900, 1200, 27, 30, -10, -30, 1, r=av) == "Clear"        # both, normal rule
+
+
+def test_bad_night_sources(tmp_path):
+    f = tmp_path / "labeling.json"
+    f.write_text(json.dumps({"rules": {"night_sources": "all"}}))
+    with pytest.raises(ValueError):
+        autolabel.load_config(f)
+
+
 def _frames(root: Path, times: dict[str, list[datetime]]):
     for sub, ts in times.items():
         (root / sub).mkdir(parents=True)

@@ -11,9 +11,12 @@ Sources, finest first (each optional; configure them in a labeling JSON file):
 The IR signal is the *excess*: (ambient - sky) - slope x ambient, which takes out
 most of the ambient-temperature dependence of a clear sky's IR temperature.
 
-Night: Clear only when stars and IR both say clear over the +/- window; Cloudy when
-one says cloudy and the other doesn't say clear; anything else is Hold.  Star
-thresholds drop while the moon is up.  Day: IR only, with stricter thresholds.
+Night, with ``night_sources`` = ``both`` (the default): Clear only when stars and IR
+both say clear over the +/- window; Cloudy when one says cloudy and the other doesn't
+say clear; anything else is Hold.  ``stars`` or ``ir`` decides from that source alone,
+with stricter thresholds (nothing cross-checks it), for setups with only one of the
+two; ``available`` uses both where both have data and either one alone otherwise.
+Star thresholds drop while the moon is up.  Day: IR only, with stricter thresholds.
 Thin and partly cloudy skies count as Cloudy, so the model stays binary.
 
 Writes hard links (copies across file systems) into ``OUT/{night,day}/{Clear,Cloudy,Hold}/``
@@ -62,6 +65,9 @@ DEFAULTS = {
         "entities": {"stars": None, "ambient": None, "sky": None},
     },
     "rules": {
+        "night_sources": "both",       # both | stars | ir | available
+        "single_star_factor": 1.25,    # one source alone: need this many times the stars...
+        "single_excess_margin": 3.0,   # ...or this much more IR excess (and less, for cloudy)
         "window_minutes": 15,          # minute data is taken over +/- this
         "min_samples": 10,             # fewer samples in the window: don't trust it
         "ambient_slope": 0.58,
@@ -96,7 +102,11 @@ def load_config(path: Path | None) -> tuple[dict, Path]:
     """The labeling config merged over the defaults, and the folder relative paths start from."""
     if path is None:
         return copy.deepcopy(DEFAULTS), Path.cwd()
-    return _merge(DEFAULTS, json.loads(path.read_text())), path.resolve().parent
+    conf = _merge(DEFAULTS, json.loads(path.read_text()))
+    mode = conf["rules"]["night_sources"]
+    if mode not in ("both", "stars", "ir", "available"):
+        raise ValueError(f"rules.night_sources must be both, stars, ir or available, not {mode!r}")
+    return conf, path.resolve().parent
 
 
 def resolve(base: Path, p: str | None) -> Path | None:
@@ -252,6 +262,20 @@ def decide(period: str, smin, smax, xmin, xmax, moon_alt: float, sun_alt: float,
         ir = "cloudy"
     else:
         ir = "mid"
+    mode = rules.get("night_sources", "both")
+    if mode == "available":
+        mode = "both" if st != "?" and ir != "?" else ("stars" if st != "?" else "ir")
+    if mode == "stars":
+        if smin is not None and smin >= s_clear * rules["single_star_factor"]:
+            return "Clear", "stars clear"
+        return ("Cloudy", "stars cloudy") if st == "cloudy" else ("Hold", f"stars {st}")
+    if mode == "ir":
+        margin = rules["single_excess_margin"]
+        if xmin is not None and xmin >= season["excess_clear"] + margin:
+            return "Clear", "IR clear"
+        if xmax is not None and xmax <= season["excess_cloudy"] - margin:
+            return "Cloudy", "IR cloudy"
+        return "Hold", f"IR {ir}"
     if st == "clear" and ir == "clear":
         return "Clear", "stars+IR clear"
     if "cloudy" in (st, ir) and "clear" not in (st, ir):
