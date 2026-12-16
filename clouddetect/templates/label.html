@@ -2,14 +2,28 @@
 {% block content %}
 <div class="card">
   <h2>Label Frames</h2>
-  <p class="muted">Sort captured frames into Clear and Cloudy, a page at a time. Each frame starts with the
+  <div class="mode-tabs" role="tablist">
+    <button class="tbtn act" id="mode-queue" role="tab">To label</button>
+    <button class="tbtn" id="mode-library" role="tab">Labelled</button>
+  </div>
+  <p class="muted" id="intro-queue">Sort captured frames into Clear and Cloudy, a page at a time. Each frame starts with the
     model's call at capture: click the ones it got wrong, then save the page. Thin or partly cloudy skies
     count as Cloudy; Skip anything you can't call (dew, glare, twilight, the camera's own faults).</p>
+  <p class="muted" id="intro-library" hidden>Browse the labelled frames. Each shows its saved label: click any that
+    are wrong, then save the page. Only the frames you change are saved, and Undo reverts them.</p>
   <div class="button-row">
+    <label class="lib-only" hidden>Label <select id="lib-label">
+      <option value="all">Any</option><option>Clear</option><option>Cloudy</option><option>Skip</option>
+    </select></label>
     <label>Frames <select id="period">
       <option value="all">Night and day</option><option value="night">Night</option><option value="day">Day</option>
     </select></label>
-    <label>Order <select id="order">
+    <label class="lib-only" hidden>Source <select id="lib-source"><option value="all">Any</option></select></label>
+    <label class="lib-only" hidden>Order <select id="lib-order">
+      <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+      <option value="random">Random</option>
+    </select></label>
+    <label class="queue-only">Order <select id="order">
       <option value="grouped">Grouped by the model's call</option>
       <option value="unsure">Model least sure first</option><option value="newest">Newest first</option>
       <option value="oldest">Oldest first</option><option value="random">Random</option>
@@ -24,6 +38,8 @@
     <span class="grow"></span>
     <button class="tbtn" id="all-clear" title="Shift+C">All Clear</button>
     <button class="tbtn" id="all-cloudy" title="Shift+X">All Cloudy</button>
+    <span class="lib-only" hidden><button class="tbtn" id="prev" title="[">&larr;</button>
+      <span id="pageno"></span> <button class="tbtn" id="next" title="]">&rarr;</button></span>
     <button class="tbtn" id="undo" title="U">Undo last page</button>
     <button class="tbtn primary" id="save" title="Enter">Save page <kbd>Enter</kbd></button>
   </div>
@@ -34,7 +50,8 @@
     With the pointer over a frame, <kbd>C</kbd> <kbd>X</kbd> <kbd>S</kbd> set it directly; <kbd>Z</kbd> or
     &#128269; opens it full size, where <kbd>&larr;</kbd> <kbd>&rarr;</kbd> step through the page and
     <kbd>P</kbd> purges a bad frame for good. <kbd>Enter</kbd> saves the page; <kbd>U</kbd> undoes the last
-    saved page. Frames with no model call start unset and stay in the queue until you set them.</p>
+    saved page. Frames with no model call start unset and stay in the queue until you set them.
+    In Labelled, <kbd>[</kbd> <kbd>]</kbd> turn the page.</p>
 </div>
 
 <div class="lightbox" id="lb" hidden>
@@ -67,16 +84,23 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
 <script>
 (() => {
   const URLS = {queue: {{ url_for('label_queue')|tojson }}, batch: {{ url_for('label_batch')|tojson }},
+                library: {{ url_for('label_library')|tojson }},
                 undo: {{ url_for('label_undo')|tojson }}, purge: {{ url_for('label_purge')|tojson }}};
   const FRAME_BASE = {{ url_for('label_frame', sub='S', name='N.jpg')|tojson }}.replace('S/N.jpg', '');
   const $ = id => document.getElementById(id);
   const ORDER = ['Clear', 'Cloudy', 'Skip'];
   let page = [], choice = {}, busy = false, hover = null, lbIndex = -1;
+  let mode = 'queue', libPage = 0, libSeed = Math.floor(Math.random() * 1e9);
 
   const opts = () => ({period: $('period').value, order: $('order').value, n: +$('per').value});
+  const libOpts = () => ({period: $('period').value, n: +$('per').value, label: $('lib-label').value,
+                          source: $('lib-source').value, order: $('lib-order').value, page: libPage, seed: libSeed});
   const frameUrl = (f, w) => `${FRAME_BASE}${f.file}?w=${w}` +
     (f.period === 'night' && $('boost').checked ? '&boost=1' : '');
   const modelCall = f => !f.model_class ? null : (f.model_class.toLowerCase() === 'clear' ? 'Clear' : 'Cloudy');
+  // What a frame starts as, and what "changed" is measured against: the saved label when
+  // browsing the library, the model's call when labelling.
+  const ref = f => mode === 'library' ? f.label : modelCall(f);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const deg = v => `${v > 0 ? '+' : ''}${v}°`;
 
@@ -98,7 +122,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     page = frames;
     choice = {};
     for (const f of page) {
-      const v = preset[f.file] || modelCall(f);
+      const v = preset[f.file] || ref(f);
       if (v) choice[f.file] = v;
     }
     const g = $('grid');
@@ -110,11 +134,12 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
       const model = f.model_class ? `${esc(f.model_class)} ${Math.round(f.model_conf)}%` : 'no model call';
       d.innerHTML = `<img src="${frameUrl(f, 320)}" alt="" loading="lazy"><span class="tag"></span>` +
         `<button class="zoom" title="Full size (Z)">&#128269;</button>` +
-        `<div class="cap">${esc(f.time)} · moon ${deg(f.moon)}<br>model: ${model}</div>`;
+        `<div class="cap">${esc(f.time)} · moon ${deg(f.moon)}<br>model: ${model}` +
+        (mode === 'library' && f.source ? `<br>from ${esc(f.source)}` : '') + `</div>`;
       d.onclick = e => {
         if (e.target.closest('.zoom')) { openLb(i); return; }
         const cur = choice[f.file];
-        set(i, cur ? ORDER[(ORDER.indexOf(cur) + 1) % 3] : modelCall(f) || 'Clear');
+        set(i, cur ? ORDER[(ORDER.indexOf(cur) + 1) % 3] : ref(f) || 'Clear');
       };
       d.onmouseenter = () => { hover = i; };
       d.onmouseleave = () => { if (hover === i) hover = null; };
@@ -129,7 +154,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     const f = page[i], d = $('grid').children[i];
     if (!d) return;
     const v = choice[f.file];
-    d.className = 'tile' + (v ? ' l-' + v : ' unset') + (v && v !== modelCall(f) ? ' changed' : '');
+    d.className = 'tile' + (v ? ' l-' + v : ' unset') + (v && v !== ref(f) ? ' changed' : '');
     d.querySelector('.tag').textContent = v || 'Unset';
   }
 
@@ -141,23 +166,58 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
 
   function setAll(v) { page.forEach((_, i) => set(i, v)); }
 
-  async function load() {
+  async function load(scroll = false) {
     try {
-      const j = await post(URLS.queue, opts());
-      counts(j.counts); show(j.queue, {}, false);
+      if (mode === 'library') {
+        const j = await post(URLS.library, libOpts());
+        libPage = j.page;
+        counts(j.counts);
+        const keep = $('lib-source').value;
+        $('lib-source').innerHTML = '<option value="all">Any</option>' +
+          j.sources.map(s => `<option${s === keep ? ' selected' : ''}>${esc(s)}</option>`).join('');
+        $('pageno').textContent = j.total ? `page ${j.page + 1} of ${j.pages} · ${j.total} frames` : 'no frames';
+        show(j.items, {}, scroll);
+      } else {
+        const j = await post(URLS.queue, opts());
+        counts(j.counts); show(j.queue, {}, scroll);
+      }
       $('msg').textContent = '';
     } catch (e) { $('msg').textContent = e.message; }
+  }
+
+  function setMode(m) {
+    mode = m;
+    $('mode-queue').classList.toggle('act', m === 'queue');
+    $('mode-library').classList.toggle('act', m === 'library');
+    $('intro-queue').hidden = m !== 'queue';
+    $('intro-library').hidden = m !== 'library';
+    document.querySelectorAll('.lib-only').forEach(e => { e.hidden = m !== 'library'; });
+    document.querySelectorAll('.queue-only').forEach(e => { e.hidden = m !== 'queue'; });
+    libPage = 0;
+    load();
+  }
+
+  function turn(step) {
+    if (mode !== 'library') return;
+    libPage = Math.max(0, libPage + step);
+    load(true);
   }
 
   async function save() {
     if (busy || !page.length) return;
     const labels = {};
-    for (const f of page) if (choice[f.file]) labels[f.file] = choice[f.file];
-    if (!Object.keys(labels).length) { $('msg').textContent = 'Nothing set on this page.'; return; }
+    for (const f of page) {
+      const v = choice[f.file];
+      if (v && (mode === 'queue' || v !== f.label)) labels[f.file] = v;   // the library saves changes only
+    }
+    if (!Object.keys(labels).length) {
+      $('msg').textContent = mode === 'library' ? 'Nothing changed on this page.' : 'Nothing set on this page.';
+      return;
+    }
     busy = true;
     try {
       const j = await post(URLS.batch, {...opts(), labels});
-      counts(j.counts); show(j.queue);
+      if (mode === 'library') { busy = false; await load(); } else { counts(j.counts); show(j.queue); }
       $('msg').textContent = `Saved ${j.saved} frame${j.saved === 1 ? '' : 's'}.`;
     } catch (e) { $('msg').textContent = `Not saved: ${e.message}`; }
     busy = false;
@@ -171,6 +231,8 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
       counts(j.counts);
       if (j.undone && j.undone.length) {
         const preset = Object.fromEntries(j.undone.map(u => [u.file, u.label]));
+        // shown as they were set; in the library, measured against the label they have again now
+        if (mode === 'library') j.undone.forEach(u => { u.label = u.restored || null; });
         show(j.undone, preset);
         $('msg').textContent = `Undone: ${j.undone.length} frame${j.undone.length === 1 ? '' : 's'}, shown as you set them.`;
       } else {
@@ -188,8 +250,9 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     if (!f) { closeLb(); return; }
     $('lb-img').src = frameUrl(f, 1400);
     const model = f.model_class ? `model said ${esc(f.model_class)} ${Math.round(f.model_conf)}%` : 'no model call';
+    const was = mode === 'library' && f.label && choice[f.file] !== f.label ? ` (was ${esc(f.label)})` : '';
     $('lb-info').innerHTML = `${lbIndex + 1}/${page.length} · ${esc(f.time)} · ${f.period === 'night' ? 'Night' : 'Day'} · ` +
-      `Sun ${deg(f.sun)} · Moon ${deg(f.moon)} · ${model} · <strong>${esc(choice[f.file] || 'Unset')}</strong>`;
+      `Sun ${deg(f.sun)} · Moon ${deg(f.moon)} · ${model} · <strong>${esc(choice[f.file] || 'Unset')}</strong>${was}`;
   }
   async function purge() {
     const f = page[lbIndex];
@@ -215,7 +278,12 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
   $('undo').onclick = undo;
   $('all-clear').onclick = () => setAll('Clear');
   $('all-cloudy').onclick = () => setAll('Cloudy');
-  $('period').onchange = $('order').onchange = $('per').onchange = load;
+  $('period').onchange = $('order').onchange = $('per').onchange = () => { libPage = 0; load(); };
+  $('lib-label').onchange = $('lib-source').onchange = $('lib-order').onchange = () => { libPage = 0; load(); };
+  $('mode-queue').onclick = () => setMode('queue');
+  $('mode-library').onclick = () => setMode('library');
+  $('prev').onclick = () => turn(-1);
+  $('next').onclick = () => turn(1);
   $('boost').onchange = () => show(page, choice, false);
   $('lb-close').onclick = closeLb;
   $('lb-purge').onclick = purge;
@@ -243,6 +311,8 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     else if (k === 'z' && hover !== null) openLb(hover);
     else if (k === 'enter') save();
     else if (k === 'u') undo();
+    else if (k === '[') turn(-1);
+    else if (k === ']') turn(1);
     else return;
     e.preventDefault();
   });

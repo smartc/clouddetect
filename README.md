@@ -153,7 +153,9 @@ or both of:
   brightened so cloud shows. The full-size view (<kbd>Z</kbd>) has <kbd>P</kbd> Purge, which
   deletes a bad frame (camera fault, dew, glare) for good: the file, its capture-log entry, its
   label and any auto-label links. Labels go to `data/labels/hand/` (`Clear/`, `Cloudy/` and a
-  `labels.jsonl` journal). A few hundred frames of each class,
+  `labels.jsonl` journal). **Labelled** browses everything already labelled, by label, night or day
+  and source (the Label page or an import), in the same grid, to check and fix labels.
+  A few hundred frames of each class,
   from different nights, moon phases and seasons, is a reasonable start.
 * **`autolabel`** (needs sensor data): labels frames from independent sensors, indi-allsky
   star counts and/or an IR sky-temperature sensor. See *Labeling sources* below.

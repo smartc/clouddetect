@@ -219,6 +219,35 @@ class HandLabels:
             todo.sort(key=lambda f: (f["model_conf"] is None, f["model_conf"] or 0, f["time"]))
         return todo[:n]
 
+    def sources(self) -> dict[str, str]:
+        """Where each file's current label came from: the "source" of its last journal line
+        (e.g. an import), or "label page" for decisions made on the page."""
+        with self._lock:
+            return {e["file"]: e.get("source") or "label page" for e in self._history}
+
+    def library(self, frames_dir: Path, label: str = "all", period: str = "all", source: str = "all",
+                order: str = "newest", page: int = 0, n: int = 40, seed: int = 0) -> dict:
+        """A page of labelled frames, for browsing and relabelling.
+
+        label: Clear / Cloudy / Skip / all; source: one of ``sources()``'s values or all;
+        order: newest / oldest / random (stable for a given seed)."""
+        srcs = self.sources()
+        sel = [f for f in self.frames(frames_dir)
+               if f["file"] in self._labels
+               and (label == "all" or self._labels[f["file"]] == label)
+               and (period == "all" or f["period"] == period)
+               and (source == "all" or srcs.get(f["file"]) == source)]
+        if order == "random":
+            random.Random(seed).shuffle(sel)
+        else:
+            sel.sort(key=lambda f: f["time"], reverse=order != "oldest")
+        total = len(sel)
+        page = max(0, min(page, max(0, (total - 1) // n)))
+        items = [{**f, "label": self._labels[f["file"]], "source": srcs.get(f["file"])}
+                 for f in sel[page * n:(page + 1) * n]]
+        return {"items": items, "total": total, "page": page, "pages": max(1, -(-total // n)),
+                "sources": sorted(set(srcs.values()))}
+
     def counts(self, frames_dir: Path, period: str = "all") -> dict:
         fs = [f for f in self.frames(frames_dir) if period == "all" or f["period"] == period]
         c = {k: 0 for k in LABELS}
@@ -248,4 +277,5 @@ def describe(f: dict, lat: float, lon: float) -> dict:
             "time": t.astimezone().strftime("%Y-%m-%d %H:%M"),
             "sun": round(asun.elevation(obs, t), 1), "moon": round(moon_altitude(obs, t), 1),
             "model_class": f["model_class"], "model_conf": f["model_conf"],
-            "group": ("sure-clear", "sure-cloudy", "unsure", "unscored")[group_rank(f)]}
+            "group": ("sure-clear", "sure-cloudy", "unsure", "unscored")[group_rank(f)],
+            **{k: f[k] for k in ("label", "source") if k in f}}

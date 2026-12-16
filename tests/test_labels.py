@@ -134,3 +134,26 @@ def test_grouped_order_puts_confident_calls_together(tmp_path):
     h = HandLabels(tmp_path / "hand")
     got = [(f["model_class"], f["model_conf"]) for f in h.queue(root.parent, order="grouped", n=10)]
     assert got == [("Clear", 99.0), ("Clear", 90.0), ("Cloudy", 95.0), ("Cloudy", 85.0), ("Clear", 60.0), (None, None)]
+
+
+def test_library_filters_pages_and_sources(tmp_path, frames):
+    h = HandLabels(tmp_path / "hand")
+    files = [f["file"] for f in h.queue(frames, order="oldest", n=4)]
+    h.set_many(frames, {files[0]: "Clear", files[1]: "Cloudy", files[2]: "Cloudy"})
+    with open(tmp_path / "hand" / "labels.jsonl", "a") as fh:     # an imported label
+        fh.write(json.dumps({"file": files[3], "label": "Clear", "at": 1, "source": "import"}) + "\n")
+    h = HandLabels(tmp_path / "hand")
+    lib = h.library(frames)
+    assert lib["total"] == 4 and lib["pages"] == 1 and lib["sources"] == ["import", "label page"]
+    assert [i["file"] for i in h.library(frames, order="oldest")["items"]] == files
+    assert {i["file"] for i in h.library(frames, label="Cloudy")["items"]} == {files[1], files[2]}
+    assert [i["file"] for i in h.library(frames, source="import")["items"]] == [files[3]]
+    assert h.library(frames, source="import")["items"][0]["label"] == "Clear"
+    assert all(i["period"] == "night" for i in h.library(frames, period="night")["items"])
+    paged = h.library(frames, order="oldest", n=3, page=1)
+    assert paged["pages"] == 2 and [i["file"] for i in paged["items"]] == [files[3]]
+    assert h.library(frames, n=3, page=9)["page"] == 1                    # clamped to the last page
+    assert [i["file"] for i in h.library(frames, order="random", seed=4)["items"]] == \
+           [i["file"] for i in h.library(frames, order="random", seed=4)["items"]]
+    h.set_many(frames, {files[3]: "Cloudy"})                              # relabelled on the page
+    assert h.library(frames, source="import")["total"] == 0

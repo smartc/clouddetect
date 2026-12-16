@@ -449,6 +449,23 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
             return jsonify({"error": str(e)}), 400
         return jsonify(label_state(*label_args(j)))
 
+    @app.post("/api/label/library")
+    def label_library():
+        """Browse labelled frames: {label, period, source, order, page, n, seed}."""
+        j = request.get_json(silent=True) or {}
+        s = worker.settings.snapshot()
+        lat, lon = float(s["latitude"]), float(s["longitude"])
+        label = j.get("label") if j.get("label") in hand.LABELS else "all"
+        period = j.get("period") if j.get("period") in hand.PERIODS else "all"
+        order = j.get("order") if j.get("order") in ("newest", "oldest", "random") else "newest"
+        try:
+            page, n, seed = max(int(j.get("page", 0)), 0), min(max(int(j.get("n", 40)), 1), 120), int(j.get("seed", 0))
+        except (TypeError, ValueError):
+            return jsonify({"error": "page, n and seed must be numbers"}), 400
+        out = hand_labels.library(frames_dir(), label, period, str(j.get("source") or "all"), order, page, n, seed)
+        out["items"] = [hand.describe(f, lat, lon) for f in out["items"]]
+        return jsonify({**out, "counts": hand_labels.counts(frames_dir(), period)})
+
     @app.post("/api/label/batch")
     def label_batch():
         """Save a page of the grid: {"labels": {file: label}} as one batch."""
@@ -473,7 +490,8 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
             s = worker.settings.snapshot()
             by_file = {f["file"]: f for f in hand_labels.frames(frames_dir())}
             out["undone"] = [{**hand.describe(by_file[e["file"]], float(s["latitude"]), float(s["longitude"])),
-                              "label": e["label"]} for e in undone if e["file"] in by_file]
+                              "label": e["label"], "restored": hand_labels.label_of(e["file"])}
+                             for e in undone if e["file"] in by_file]
         return jsonify(out)
 
     @app.post("/api/label/purge")

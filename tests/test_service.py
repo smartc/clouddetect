@@ -242,6 +242,14 @@ def test_label_page(worker, cfg):
     assert c.post("/api/label/batch", json={"labels": ["x"]}).status_code == 400
     j = c.post("/api/label/undo", json={}).get_json()
     assert [u["file"] for u in j["undone"]] == [f] and j["counts"]["cloudy"] == 0
+    c.post("/api/label/batch", json={"labels": {f: "Clear"}})
+    j = c.post("/api/label/library", json={"label": "Clear"}).get_json()
+    assert j["total"] == 1 and j["items"][0]["file"] == f and j["items"][0]["label"] == "Clear"
+    assert j["items"][0]["source"] == "label page" and "time" in j["items"][0]
+    assert c.post("/api/label/library", json={"label": "Cloudy"}).get_json()["total"] == 0
+    assert c.post("/api/label/library", json={"page": "x"}).status_code == 400
+    j = c.post("/api/label/undo", json={}).get_json()
+    assert j["undone"][0]["restored"] is None
     plain, boosted = (c.get(f"/label/frame/{f}?w=64{q}").data for q in ("", "&boost=1"))
     assert plain != boosted
     j = c.post("/api/label/purge", json={"file": f}).get_json()

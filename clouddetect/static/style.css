@@ -179,6 +179,9 @@ label.check { display: inline-flex; align-items: center; gap: 6px; }
   background: rgba(15, 21, 40, 0.85); cursor: pointer; }
 .tile .cap { font-size: 0.72em; line-height: 1.35; padding: 4px 6px; color: #b0b0b0; background: #16213e; }
 .grid-help { margin-top: 12px; font-size: 0.85em; }
+.mode-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.mode-tabs .tbtn.act { background: #0f3460; border-bottom: 2px solid #74b9ff; color: #fff; }
+#pageno { color: #b0b0b0; font-size: 0.9em; }
 .sw { padding: 0 6px; border-radius: 3px; border: 2px solid; }
 .sw.l-Clear { border-color: #81c784; } .sw.l-Cloudy { border-color: #e57373; } .sw.l-Skip { border-color: #ffb74d; }
 .lightbox { position: fixed; inset: 0; z-index: 20; background: rgba(10, 12, 24, 0.95);
