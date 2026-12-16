@@ -29,7 +29,10 @@
       <option value="oldest">Oldest first</option><option value="random">Random</option>
     </select></label>
     <label>Per page <select id="per">
-      <option>20</option><option selected>40</option><option>60</option>
+      <option>20</option><option selected>40</option><option>60</option><option>100</option><option>200</option>
+    </select></label>
+    <label>Tiles <select id="size">
+      <option value="l">Large</option><option value="m">Medium</option><option value="s">Small</option>
     </select></label>
     <label class="check"><input type="checkbox" id="boost" checked> Brighten night frames</label>
   </div>
@@ -44,7 +47,7 @@
     <button class="tbtn primary" id="save" title="Enter">Save page <kbd>Enter</kbd></button>
   </div>
   <p class="label-info" id="msg" role="status"></p>
-  <div class="label-grid" id="grid"></div>
+  <div class="label-grid size-l" id="grid"></div>
   <p class="muted grid-help">Click a frame to cycle
     <span class="sw l-Clear">Clear</span> <span class="sw l-Cloudy">Cloudy</span> <span class="sw l-Skip">Skip</span>.
     With the pointer over a frame, <kbd>C</kbd> <kbd>X</kbd> <kbd>S</kbd> set it directly; <kbd>Z</kbd> or
@@ -95,6 +98,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
   const opts = () => ({period: $('period').value, order: $('order').value, n: +$('per').value});
   const libOpts = () => ({period: $('period').value, n: +$('per').value, label: $('lib-label').value,
                           source: $('lib-source').value, order: $('lib-order').value, page: libPage, seed: libSeed});
+  const THUMB = {l: 320, m: 240, s: 160};
   const frameUrl = (f, w) => `${FRAME_BASE}${f.file}?w=${w}` +
     (f.period === 'night' && $('boost').checked ? '&boost=1' : '');
   const modelCall = f => !f.model_class ? null : (f.model_class.toLowerCase() === 'clear' ? 'Clear' : 'Cloudy');
@@ -132,7 +136,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
       d.className = 'tile';
       d.dataset.i = i;
       const model = f.model_class ? `${esc(f.model_class)} ${Math.round(f.model_conf)}%` : 'no model call';
-      d.innerHTML = `<img src="${frameUrl(f, 320)}" alt="" loading="lazy"><span class="tag"></span>` +
+      d.innerHTML = `<img src="${frameUrl(f, THUMB[$('size').value] || 320)}" alt="" loading="lazy"><span class="tag"></span>` +
         `<button class="zoom" title="Full size (Z)">&#128269;</button>` +
         `<div class="cap">${esc(f.time)} · moon ${deg(f.moon)}<br>model: ${model}` +
         (mode === 'library' && f.source ? `<br>from ${esc(f.source)}` : '') + `</div>`;
@@ -278,7 +282,16 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
   $('undo').onclick = undo;
   $('all-clear').onclick = () => setAll('Clear');
   $('all-cloudy').onclick = () => setAll('Cloudy');
-  $('period').onchange = $('order').onchange = $('per').onchange = () => { libPage = 0; load(); };
+  // Page size and tile size are remembered in this browser.
+  for (const id of ['per', 'size']) {
+    const v = localStorage.getItem('label-' + id);
+    if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v;
+  }
+  const applySize = () => { $('grid').className = 'label-grid size-' + $('size').value; };
+  applySize();
+  $('size').onchange = () => { localStorage.setItem('label-size', $('size').value); applySize(); show(page, choice, false); };
+  $('period').onchange = $('order').onchange = () => { libPage = 0; load(); };
+  $('per').onchange = () => { localStorage.setItem('label-per', $('per').value); libPage = 0; load(); };
   $('lib-label').onchange = $('lib-source').onchange = $('lib-order').onchange = () => { libPage = 0; load(); };
   $('mode-queue').onclick = () => setMode('queue');
   $('mode-library').onclick = () => setMode('library');

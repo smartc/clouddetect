@@ -424,7 +424,7 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
         period = j.get("period") if j.get("period") in hand.PERIODS else "all"
         order = j.get("order") if j.get("order") in hand.ORDERS else "grouped"
         try:
-            n = min(max(int(j.get("n", 5)), 1), 120)
+            n = min(max(int(j.get("n", 5)), 1), MAX_PAGE)
         except (TypeError, ValueError):
             n = 5
         return period, order, set(j.get("exclude") or []), n
@@ -459,7 +459,7 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
         period = j.get("period") if j.get("period") in hand.PERIODS else "all"
         order = j.get("order") if j.get("order") in ("newest", "oldest", "random") else "newest"
         try:
-            page, n, seed = max(int(j.get("page", 0)), 0), min(max(int(j.get("n", 40)), 1), 120), int(j.get("seed", 0))
+            page, n, seed = max(int(j.get("page", 0)), 0), min(max(int(j.get("n", 40)), 1), MAX_PAGE), int(j.get("seed", 0))
         except (TypeError, ValueError):
             return jsonify({"error": "page, n and seed must be numbers"}), 400
         out = hand_labels.library(frames_dir(), label, period, str(j.get("source") or "all"), order, page, n, seed)
@@ -526,6 +526,8 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
 
     return app
 
+
+MAX_PAGE = 200      # frames per page of the Label grid
 
 # Gamma 0.55: shadows lifted, highlights kept, for judging cloud on dark night frames.
 BOOST_LUT = [round(255 * (i / 255) ** 0.55) for i in range(256)] * 3

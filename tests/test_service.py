@@ -248,6 +248,7 @@ def test_label_page(worker, cfg):
     assert j["items"][0]["source"] == "label page" and "time" in j["items"][0]
     assert c.post("/api/label/library", json={"label": "Cloudy"}).get_json()["total"] == 0
     assert c.post("/api/label/library", json={"page": "x"}).status_code == 400
+    assert c.post("/api/label/library", json={"n": 200}).get_json()["pages"] == 1
     j = c.post("/api/label/undo", json={}).get_json()
     assert j["undone"][0]["restored"] is None
     plain, boosted = (c.get(f"/label/frame/{f}?w=64{q}").data for q in ("", "&boost=1"))
