@@ -234,7 +234,16 @@ def test_label_page(worker, cfg):
     assert j["counts"]["clear"] == 1 and not j["queue"] and j["recent"][0]["label"] == "Clear"
     assert c.post("/api/label", json={"file": f, "label": "Nope"}).status_code == 400
     j = c.post("/api/label/undo", json={}).get_json()
-    assert j["undone"]["file"] == f and j["counts"]["clear"] == 0
+    assert j["undone"][0]["file"] == f and j["undone"][0]["label"] == "Clear" and j["counts"]["clear"] == 0
+    # a page of the grid: saved as one batch, undone as one
+    j = c.post("/api/label/batch", json={"labels": {f: "Cloudy"}, "n": 40}).get_json()
+    assert j["saved"] == 1 and j["counts"]["cloudy"] == 1 and not j["queue"]
+    assert c.post("/api/label/batch", json={"labels": {f: "Maybe"}}).status_code == 400
+    assert c.post("/api/label/batch", json={"labels": ["x"]}).status_code == 400
+    j = c.post("/api/label/undo", json={}).get_json()
+    assert [u["file"] for u in j["undone"]] == [f] and j["counts"]["cloudy"] == 0
+    plain, boosted = (c.get(f"/label/frame/{f}?w=64{q}").data for q in ("", "&boost=1"))
+    assert plain != boosted
     j = c.post("/api/label/purge", json={"file": f}).get_json()
     assert j["purged"][0] == f and j["counts"]["total"] == 0
     assert not (worker.settings.training_dir() / f).exists()

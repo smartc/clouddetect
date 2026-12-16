@@ -409,21 +409,25 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
     def frames_dir() -> Path:
         return worker.settings.training_dir()
 
-    def label_state(period: str, order: str, exclude: set[str]) -> dict:
+    def label_state(period: str, order: str, exclude: set[str], n: int = 5) -> dict:
         s = worker.settings.snapshot()
         lat, lon = float(s["latitude"]), float(s["longitude"])
         fd = frames_dir()
-        queue = hand_labels.queue(fd, period, order, exclude)
+        queue = hand_labels.queue(fd, period, order, exclude, n)
         by_file = {f["file"]: f for f in hand_labels.frames(fd)}
         recent = [{**hand.describe(by_file[r["file"]], lat, lon), "label": r["label"]}
                   for r in hand_labels.recent() if r["file"] in by_file]
         return {"queue": [hand.describe(f, lat, lon) for f in queue],
                 "counts": hand_labels.counts(fd, period), "recent": recent}
 
-    def label_args(j: dict) -> tuple[str, str, set[str]]:
+    def label_args(j: dict) -> tuple[str, str, set[str], int]:
         period = j.get("period") if j.get("period") in hand.PERIODS else "all"
-        order = j.get("order") if j.get("order") in hand.ORDERS else "unsure"
-        return period, order, set(j.get("exclude") or [])
+        order = j.get("order") if j.get("order") in hand.ORDERS else "grouped"
+        try:
+            n = min(max(int(j.get("n", 5)), 1), 120)
+        except (TypeError, ValueError):
+            n = 5
+        return period, order, set(j.get("exclude") or []), n
 
     @app.get("/label")
     def label_page():
@@ -445,17 +449,31 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
             return jsonify({"error": str(e)}), 400
         return jsonify(label_state(*label_args(j)))
 
+    @app.post("/api/label/batch")
+    def label_batch():
+        """Save a page of the grid: {"labels": {file: label}} as one batch."""
+        j = request.get_json(silent=True) or {}
+        labels = j.get("labels")
+        if not isinstance(labels, dict):
+            return jsonify({"error": "labels must be an object of file: label"}), 400
+        try:
+            saved = hand_labels.set_many(frames_dir(), {str(k): str(v) for k, v in labels.items()})
+        except (ValueError, FileNotFoundError) as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify({**label_state(*label_args(j)), "saved": saved})
+
     @app.post("/api/label/undo")
     def label_undo():
+        """Undo the last saved page (or single decision).  "undone" lists those frames with
+        the label that was undone, so the page can show them again as they were set."""
         j = request.get_json(silent=True) or {}
-        file = hand_labels.undo(frames_dir())
+        undone = hand_labels.undo(frames_dir())
         out = label_state(*label_args(j))
-        if file:
+        if undone:
             s = worker.settings.snapshot()
-            f = next((f for f in hand_labels.frames(frames_dir()) if f["file"] == file), None)
-            if f:
-                out["undone"] = hand.describe(f, float(s["latitude"]), float(s["longitude"]))
-                out["undone"]["label"] = hand_labels.label_of(file)
+            by_file = {f["file"]: f for f in hand_labels.frames(frames_dir())}
+            out["undone"] = [{**hand.describe(by_file[e["file"]], float(s["latitude"]), float(s["longitude"])),
+                              "label": e["label"]} for e in undone if e["file"] in by_file]
         return jsonify(out)
 
     @app.post("/api/label/purge")
@@ -481,12 +499,18 @@ def create_app(worker, cfg, alpaca_info) -> Flask:
             im.draft("RGB", (size, size))      # decode at reduced scale: much faster
             im = im.convert("RGB")
             im.thumbnail((size, size), Image.Resampling.LANCZOS)
+            if request.args.get("boost") == "1":
+                im = im.point(BOOST_LUT)       # lift dark night frames so cloud shows
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=85)
         return Response(buf.getvalue(), mimetype="image/jpeg",
                         headers={"Cache-Control": "private, max-age=86400"})
 
     return app
+
+
+# Gamma 0.55: shadows lifted, highlights kept, for judging cloud on dark night frames.
+BOOST_LUT = [round(255 * (i / 255) ** 0.55) for i in range(256)] * 3
 
 
 def _num(v):

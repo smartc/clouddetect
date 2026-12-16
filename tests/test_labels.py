@@ -46,13 +46,13 @@ def test_label_relabel_undo_and_links(tmp_path, frames):
     assert not (tmp_path / "hand" / "Clear" / name).exists()
     assert (tmp_path / "hand" / "Cloudy" / name).exists()
     assert h.counts(frames) == {"clear": 0, "cloudy": 1, "skipped": 0, "remaining": 3, "total": 4}
-    assert h.undo(frames) == f                       # back to Clear
+    assert [e["file"] for e in h.undo(frames)] == [f]     # back to Clear
     assert h.label_of(f) == "Clear" and (tmp_path / "hand" / "Clear" / name).exists()
     # the journal survives a restart
     assert HandLabels(tmp_path / "hand").label_of(f) == "Clear"
-    assert h.undo(frames) == f and h.label_of(f) is None
+    assert [e["file"] for e in h.undo(frames)] == [f] and h.label_of(f) is None
     assert not any((tmp_path / "hand" / c / name).exists() for c in ("Clear", "Cloudy"))
-    assert h.undo(frames) is None
+    assert h.undo(frames) == []
 
 
 def test_skip_is_not_linked_and_paths_are_checked(tmp_path, frames):
@@ -91,8 +91,46 @@ def test_purge_removes_frame_everywhere(tmp_path, frames):
     # the rest is untouched; undo now reaches the earlier label, not the purged frame
     assert h.label_of(keep) == "Clear" and (frames / keep).exists()
     assert h.counts(frames)["total"] == 3
-    assert h.undo(frames) == keep
+    assert [e["file"] for e in h.undo(frames)] == [keep]
     with pytest.raises(FileNotFoundError):
         h.purge(frames, f, auto)
     with pytest.raises(ValueError):
         h.purge(frames, "../settings.json", auto)
+
+
+def test_page_is_saved_and_undone_as_one_batch(tmp_path, frames):
+    h = HandLabels(tmp_path / "hand")
+    single = h.queue(frames, order="oldest")[0]["file"]
+    h.set(frames, single, "Cloudy")
+    page = [f["file"] for f in h.queue(frames, order="oldest", n=3)]
+    assert h.set_many(frames, {page[0]: "Clear", page[1]: "Cloudy", page[2]: "Skip"}) == 3
+    assert h.counts(frames) == {"clear": 1, "cloudy": 2, "skipped": 1, "remaining": 0, "total": 4}
+    assert (tmp_path / "hand" / "Clear" / page[0].split("/")[1]).exists()
+    # all or nothing: one bad file or label saves none of the page
+    for bad in ({page[0]: "Cloudy", "nighttime/nope.jpg": "Clear"}, {page[0]: "Cloudy", page[1]: "Maybe"}):
+        with pytest.raises((ValueError, FileNotFoundError)):
+            h.set_many(frames, bad)
+        assert h.label_of(page[0]) == "Clear"
+    undone = h.undo(frames)                          # the whole page, not just its last frame
+    assert [(e["file"], e["label"]) for e in undone] == list(zip(page, ("Clear", "Cloudy", "Skip")))
+    assert all(h.label_of(f) is None for f in page) and h.label_of(single) == "Cloudy"
+    assert not (tmp_path / "hand" / "Clear" / page[0].split("/")[1]).exists()
+    assert HandLabels(tmp_path / "hand").label_of(page[0]) is None   # the journal agrees after a restart
+    assert [e["file"] for e in h.undo(frames)] == [single]            # then the single decision before it
+    assert h.set_many(frames, {}) == 0
+
+
+def test_grouped_order_puts_confident_calls_together(tmp_path):
+    root = tmp_path / "training" / "nighttime"
+    root.mkdir(parents=True)
+    log = []
+    calls = [("Cloudy", 95.0), ("Clear", 60.0), (None, None), ("Clear", 99.0), ("Cloudy", 85.0), ("Clear", 90.0)]
+    for k, (cls, conf) in enumerate(calls):
+        name = f"20260110_06{k:02d}00.jpg"
+        Image.new("RGB", (8, 8)).save(root / name)
+        if cls:
+            log.append({"filename": name, "class_name": cls, "confidence": conf})
+    (root / "capture_log.json").write_text(json.dumps(log))
+    h = HandLabels(tmp_path / "hand")
+    got = [(f["model_class"], f["model_conf"]) for f in h.queue(root.parent, order="grouped", n=10)]
+    assert got == [("Clear", 99.0), ("Clear", 90.0), ("Cloudy", 95.0), ("Cloudy", 85.0), ("Clear", 60.0), (None, None)]

@@ -2,37 +2,52 @@
 {% block content %}
 <div class="card">
   <h2>Label Frames</h2>
-  <p class="muted">Sort captured frames into Clear and Cloudy to build a training set by hand. Thin or
-    partly cloudy skies count as Cloudy; Skip anything you can't call (dew, glare, the camera's own faults).</p>
+  <p class="muted">Sort captured frames into Clear and Cloudy, a page at a time. Each frame starts with the
+    model's call at capture: click the ones it got wrong, then save the page. Thin or partly cloudy skies
+    count as Cloudy; Skip anything you can't call (dew, glare, twilight, the camera's own faults).</p>
   <div class="button-row">
     <label>Frames <select id="period">
       <option value="all">Night and day</option><option value="night">Night</option><option value="day">Day</option>
     </select></label>
     <label>Order <select id="order">
+      <option value="grouped">Grouped by the model's call</option>
       <option value="unsure">Model least sure first</option><option value="newest">Newest first</option>
       <option value="oldest">Oldest first</option><option value="random">Random</option>
     </select></label>
-    <span class="muted" id="counts" role="status"></span>
+    <label>Per page <select id="per">
+      <option>20</option><option selected>40</option><option>60</option>
+    </select></label>
+    <label class="check"><input type="checkbox" id="boost" checked> Brighten night frames</label>
   </div>
-
-  <img class="label-frame" id="frame" alt="Frame to label" hidden>
-  <p class="label-info" id="info"></p>
-  <div class="button-row label-actions" id="actions" hidden>
-    <button class="tbtn clear big" data-label="Clear">Clear <kbd>C</kbd></button>
-    <button class="tbtn cloudy big" data-label="Cloudy">Cloudy <kbd>X</kbd></button>
-    <button class="tbtn big" data-label="Skip">Skip <kbd>S</kbd></button>
-    <button class="tbtn big" id="undo">Undo <kbd>U</kbd></button>
-    <button class="tbtn danger big" id="purge" title="Delete this frame from the collection for good">Purge <kbd>P</kbd></button>
+  <div class="grid-head">
+    <span id="counts" role="status"></span>
+    <span class="grow"></span>
+    <button class="tbtn" id="all-clear" title="Shift+C">All Clear</button>
+    <button class="tbtn" id="all-cloudy" title="Shift+X">All Cloudy</button>
+    <button class="tbtn" id="undo" title="U">Undo last page</button>
+    <button class="tbtn primary" id="save" title="Enter">Save page <kbd>Enter</kbd></button>
   </div>
-  <p class="label-info muted" id="hint"><kbd>Enter</kbd> accepts the model's call when it made one. <strong>Purge</strong>
-    deletes a bad frame (camera fault, dew, glare) for good, so it is never labelled or trained on.</p>
   <p class="label-info" id="msg" role="status"></p>
+  <div class="label-grid" id="grid"></div>
+  <p class="muted grid-help">Click a frame to cycle
+    <span class="sw l-Clear">Clear</span> <span class="sw l-Cloudy">Cloudy</span> <span class="sw l-Skip">Skip</span>.
+    With the pointer over a frame, <kbd>C</kbd> <kbd>X</kbd> <kbd>S</kbd> set it directly; <kbd>Z</kbd> or
+    &#128269; opens it full size, where <kbd>&larr;</kbd> <kbd>&rarr;</kbd> step through the page and
+    <kbd>P</kbd> purges a bad frame for good. <kbd>Enter</kbd> saves the page; <kbd>U</kbd> undoes the last
+    saved page. Frames with no model call start unset and stay in the queue until you set them.</p>
 </div>
 
-<div class="card">
-  <h2>Recently Labelled</h2>
-  <p class="muted">Click a frame to change its label.</p>
-  <div class="recent-strip" id="recent"></div>
+<div class="lightbox" id="lb" hidden>
+  <img id="lb-img" alt="">
+  <div class="lb-bar">
+    <span id="lb-info"></span>
+    <span class="grow"></span>
+    <button class="tbtn clear" data-set="Clear">Clear <kbd>C</kbd></button>
+    <button class="tbtn cloudy" data-set="Cloudy">Cloudy <kbd>X</kbd></button>
+    <button class="tbtn" data-set="Skip">Skip <kbd>S</kbd></button>
+    <button class="tbtn danger" id="lb-purge" title="Delete this frame from the collection for good">Purge <kbd>P</kbd></button>
+    <button class="tbtn" id="lb-close">Close <kbd>Esc</kbd></button>
+  </div>
 </div>
 
 <div class="card">
@@ -51,14 +66,20 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
 {% block scripts %}
 <script>
 (() => {
-  const URLS = {queue: {{ url_for('label_queue')|tojson }}, label: {{ url_for('label_set')|tojson }},
+  const URLS = {queue: {{ url_for('label_queue')|tojson }}, batch: {{ url_for('label_batch')|tojson }},
                 undo: {{ url_for('label_undo')|tojson }}, purge: {{ url_for('label_purge')|tojson }}};
   const FRAME_BASE = {{ url_for('label_frame', sub='S', name='N.jpg')|tojson }}.replace('S/N.jpg', '');
-  const frameUrl = (file, w) => `${FRAME_BASE}${file}?w=${w}`;
   const $ = id => document.getElementById(id);
-  let queue = [], busy = false;
+  const ORDER = ['Clear', 'Cloudy', 'Skip'];
+  let page = [], choice = {}, busy = false, hover = null, lbIndex = -1;
 
-  const opts = () => ({period: $('period').value, order: $('order').value});
+  const opts = () => ({period: $('period').value, order: $('order').value, n: +$('per').value});
+  const frameUrl = (f, w) => `${FRAME_BASE}${f.file}?w=${w}` +
+    (f.period === 'night' && $('boost').checked ? '&boost=1' : '');
+  const modelCall = f => !f.model_class ? null : (f.model_class.toLowerCase() === 'clear' ? 'Clear' : 'Cloudy');
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const deg = v => `${v > 0 ? '+' : ''}${v}°`;
+
   async function post(url, body) {
     const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
                                 body: JSON.stringify(body)});
@@ -66,61 +87,79 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     if (!r.ok) throw new Error(j.error || r.statusText);
     return j;
   }
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
-  function render(j) {
-    const c = j.counts;
+  function counts(c) {
     $('counts').textContent = `Clear ${c.clear} · Cloudy ${c.cloudy} · Skipped ${c.skipped} · ` +
                               `${c.remaining} of ${c.total} left`;
-    $('recent').innerHTML = j.recent.map((r, i) =>
-      `<button class="l-${esc(r.label)}" data-i="${i}" title="${esc(r.time)}: ${esc(r.label)}">` +
-      `<img src="${frameUrl(r.file, 160)}" alt="" loading="lazy"><span>${esc(r.label)}</span></button>`).join('');
-    $('recent').querySelectorAll('button').forEach(b =>
-      b.onclick = () => { queue.unshift(j.recent[+b.dataset.i]); show(); });
   }
 
-  function show() {
-    const f = queue[0];
-    $('frame').hidden = $('actions').hidden = !f;
-    if (!f) {
-      $('info').textContent = 'Nothing left to label with these filters.';
-      return;
+  // frames: the page to show; preset: {file: label} to start from instead of the model's call
+  function show(frames, preset = {}) {
+    page = frames;
+    choice = {};
+    for (const f of page) {
+      const v = preset[f.file] || modelCall(f);
+      if (v) choice[f.file] = v;
     }
-    $('frame').src = frameUrl(f.file, 1000);
-    const model = f.model_class ? `model said ${esc(f.model_class)} ${f.model_conf}%` : 'not scored at capture';
-    const was = f.label ? ` · <span class="was">labelled ${esc(f.label)}</span>` : '';
-    $('info').innerHTML = `${esc(f.time)} · ${f.period === 'night' ? 'Night' : 'Day'} · ` +
-      `Sun ${f.sun > 0 ? '+' : ''}${f.sun}° · Moon ${f.moon > 0 ? '+' : ''}${f.moon}° · ${model}${was}`;
-    queue.slice(1, 4).forEach(n => { new Image().src = frameUrl(n.file, 1000); });   // preload
+    const g = $('grid');
+    g.innerHTML = page.length ? '' : '<p class="muted">Nothing left to label with these filters.</p>';
+    page.forEach((f, i) => {
+      const d = document.createElement('div');
+      d.className = 'tile';
+      d.dataset.i = i;
+      const model = f.model_class ? `${esc(f.model_class)} ${Math.round(f.model_conf)}%` : 'no model call';
+      d.innerHTML = `<img src="${frameUrl(f, 320)}" alt="" loading="lazy"><span class="tag"></span>` +
+        `<button class="zoom" title="Full size (Z)">&#128269;</button>` +
+        `<div class="cap">${esc(f.time)} · moon ${deg(f.moon)}<br>model: ${model}</div>`;
+      d.onclick = e => {
+        if (e.target.closest('.zoom')) { openLb(i); return; }
+        const cur = choice[f.file];
+        set(i, cur ? ORDER[(ORDER.indexOf(cur) + 1) % 3] : modelCall(f) || 'Clear');
+      };
+      d.onmouseenter = () => { hover = i; };
+      d.onmouseleave = () => { if (hover === i) hover = null; };
+      g.appendChild(d);
+      paint(i);
+    });
+    $('save').disabled = !page.length;
+    window.scrollTo({top: $('grid').getBoundingClientRect().top + window.scrollY - 140});
   }
 
-  // Keep the queue topped up; frames already queued are excluded from the refill.
-  function refill(j) {
-    const have = new Set(queue.map(f => f.file));
-    queue.push(...j.queue.filter(f => !have.has(f.file)));
-    render(j);
+  function paint(i) {
+    const f = page[i], d = $('grid').children[i];
+    if (!d) return;
+    const v = choice[f.file];
+    d.className = 'tile' + (v ? ' l-' + v : ' unset') + (v && v !== modelCall(f) ? ' changed' : '');
+    d.querySelector('.tag').textContent = v || 'Unset';
   }
+
+  function set(i, v) {
+    choice[page[i].file] = v;
+    paint(i);
+    if (lbIndex === i) lbPaint();
+  }
+
+  function setAll(v) { page.forEach((_, i) => set(i, v)); }
 
   async function load() {
-    queue = [];
-    try { refill(await post(URLS.queue, {...opts(), exclude: []})); } catch (e) { $('msg').textContent = e.message; }
-    show();
+    try {
+      const j = await post(URLS.queue, opts());
+      counts(j.counts); show(j.queue);
+      $('msg').textContent = '';
+    } catch (e) { $('msg').textContent = e.message; }
   }
 
-  async function label(lab) {
-    const f = queue[0];
-    if (!f || busy) return;
+  async function save() {
+    if (busy || !page.length) return;
+    const labels = {};
+    for (const f of page) if (choice[f.file]) labels[f.file] = choice[f.file];
+    if (!Object.keys(labels).length) { $('msg').textContent = 'Nothing set on this page.'; return; }
     busy = true;
-    queue.shift();
-    show();
     try {
-      refill(await post(URLS.label, {...opts(), file: f.file, label: lab, exclude: queue.map(q => q.file)}));
-      $('msg').textContent = '';
-      if (!queue.length) show();
-    } catch (e) {
-      queue.unshift(f); show();
-      $('msg').textContent = `Not saved: ${e.message}`;
-    }
+      const j = await post(URLS.batch, {...opts(), labels});
+      counts(j.counts); show(j.queue);
+      $('msg').textContent = `Saved ${j.saved} frame${j.saved === 1 ? '' : 's'}.`;
+    } catch (e) { $('msg').textContent = `Not saved: ${e.message}`; }
     busy = false;
   }
 
@@ -128,51 +167,83 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
     if (busy) return;
     busy = true;
     try {
-      const j = await post(URLS.undo, {...opts(), exclude: queue.map(q => q.file)});
-      if (j.undone) {
-        queue = queue.filter(q => q.file !== j.undone.file);
-        queue.unshift(j.undone);
-        show();
-        $('msg').textContent = 'Undone.';
+      const j = await post(URLS.undo, opts());
+      counts(j.counts);
+      if (j.undone && j.undone.length) {
+        const preset = Object.fromEntries(j.undone.map(u => [u.file, u.label]));
+        show(j.undone, preset);
+        $('msg').textContent = `Undone: ${j.undone.length} frame${j.undone.length === 1 ? '' : 's'}, shown as you set them.`;
       } else {
         $('msg').textContent = 'Nothing to undo.';
       }
-      render(j);
     } catch (e) { $('msg').textContent = e.message; }
     busy = false;
   }
 
+  // --- full-size view ---
+  function openLb(i) { lbIndex = i; $('lb').hidden = false; lbPaint(); }
+  function closeLb() { lbIndex = -1; $('lb').hidden = true; }
+  function lbPaint() {
+    const f = page[lbIndex];
+    if (!f) { closeLb(); return; }
+    $('lb-img').src = frameUrl(f, 1400);
+    const model = f.model_class ? `model said ${esc(f.model_class)} ${Math.round(f.model_conf)}%` : 'no model call';
+    $('lb-info').innerHTML = `${lbIndex + 1}/${page.length} · ${esc(f.time)} · ${f.period === 'night' ? 'Night' : 'Day'} · ` +
+      `Sun ${deg(f.sun)} · Moon ${deg(f.moon)} · ${model} · <strong>${esc(choice[f.file] || 'Unset')}</strong>`;
+  }
   async function purge() {
-    const f = queue[0];
+    const f = page[lbIndex];
     if (!f || busy) return;
     if (!confirm(`Delete ${f.file} for good? It is removed from the capture folder, ` +
                  `its label and any auto-labels. This can't be undone.`)) return;
     busy = true;
     try {
-      const rest = queue.slice(1);
-      const j = await post(URLS.purge, {...opts(), file: f.file, exclude: rest.map(q => q.file)});
-      queue = rest;
-      refill(j);
-      show();
+      const j = await post(URLS.purge, {...opts(), file: f.file});
+      counts(j.counts);
+      const keep = {...choice};
+      delete keep[f.file];
+      const rest = page.filter(p => p.file !== f.file);
+      const at = lbIndex;
+      show(rest, keep);
       $('msg').textContent = `Purged ${j.purged.join(', ')}.`;
+      if (rest.length) { openLb(Math.min(at, rest.length - 1)); } else { closeLb(); }
     } catch (e) { $('msg').textContent = `Not purged: ${e.message}`; }
     busy = false;
   }
 
-  document.querySelectorAll('#actions [data-label]').forEach(b => b.onclick = () => label(b.dataset.label));
+  $('save').onclick = save;
   $('undo').onclick = undo;
-  $('purge').onclick = purge;
-  $('period').onchange = $('order').onchange = load;
+  $('all-clear').onclick = () => setAll('Clear');
+  $('all-cloudy').onclick = () => setAll('Cloudy');
+  $('period').onchange = $('order').onchange = $('per').onchange = load;
+  $('boost').onchange = () => show(page, choice);
+  $('lb-close').onclick = closeLb;
+  $('lb-purge').onclick = purge;
+  $('lb').onclick = e => { if (e.target === $('lb') || e.target === $('lb-img')) closeLb(); };
+  document.querySelectorAll('#lb [data-set]').forEach(b => b.onclick = () => set(lbIndex, b.dataset.set));
+
   document.addEventListener('keydown', e => {
     if (e.target.closest('select, input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     const map = {c: 'Clear', x: 'Cloudy', s: 'Skip'};
-    if (map[k]) { label(map[k]); e.preventDefault(); }
-    else if (k === 'u' || k === 'backspace') { undo(); e.preventDefault(); }
-    else if (k === 'p') { purge(); e.preventDefault(); }
-    else if (k === 'enter' && queue[0] && queue[0].model_class) {
-      label(queue[0].model_class.toLowerCase() === 'clear' ? 'Clear' : 'Cloudy'); e.preventDefault();
+    if (lbIndex >= 0) {
+      if (map[k]) set(lbIndex, map[k]);
+      else if (k === 'arrowright' && lbIndex < page.length - 1) { lbIndex++; lbPaint(); }
+      else if (k === 'arrowleft' && lbIndex > 0) { lbIndex--; lbPaint(); }
+      else if (k === 'p') purge();
+      else if (k === 'escape' || k === 'z') closeLb();
+      else return;
+      e.preventDefault();
+      return;
     }
+    if (e.shiftKey && k === 'c') setAll('Clear');
+    else if (e.shiftKey && k === 'x') setAll('Cloudy');
+    else if (map[k] && hover !== null) set(hover, map[k]);
+    else if (k === 'z' && hover !== null) openLb(hover);
+    else if (k === 'enter') save();
+    else if (k === 'u') undo();
+    else return;
+    e.preventDefault();
   });
   load();
 })();

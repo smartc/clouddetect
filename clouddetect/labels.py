@@ -1,7 +1,8 @@
 """Hand labels for captured training frames, made on the Label page.
 
 Every decision is appended to ``<root>/labels.jsonl`` (``{"file", "label", "at"}``;
-the last line for a file wins), so Undo just drops the last line.  Clear and
+the last line for a file wins).  A page of the grid is saved as one batch: its lines
+share a ``"batch"`` id, and Undo drops the last batch (or the last single decision).  Clear and
 Cloudy frames are mirrored as hard links (copies across file systems) in
 ``<root>/Clear/`` and ``<root>/Cloudy/``, the layout ``build-dataset --hand`` reads.
 Skip is recorded but not linked.
@@ -26,7 +27,8 @@ from .train.autolabel import frames as list_frames
 from .train.autolabel import moon_altitude
 
 LABELS = ("Clear", "Cloudy", "Skip")
-ORDERS = ("unsure", "newest", "oldest", "random")
+ORDERS = ("grouped", "unsure", "newest", "oldest", "random")
+SURE = 80.0      # model confidence (%) at capture that counts as a confident call, for "grouped"
 PERIODS = ("all", "night", "day")
 
 
@@ -88,20 +90,53 @@ class HandLabels:
             with open(self.journal, "a") as fh:
                 fh.write(json.dumps(e) + "\n")
 
-    def undo(self, frames_dir: Path) -> str | None:
-        """Drop the last decision; returns its file (now unlabelled or back to its earlier label)."""
+    def set_many(self, frames_dir: Path, labels: dict[str, str]) -> int:
+        """Label a page of frames as one batch (one Undo reverts it).  All or nothing."""
+        for file, label in labels.items():
+            if label not in LABELS:
+                raise ValueError(f"label must be one of {LABELS}")
+            self.check(frames_dir, file)
+        if not labels:
+            return 0
+        now = time.time()
+        batch = int(now * 1000)
+        with self._lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            lines = []
+            for file, label in labels.items():
+                self._place(frames_dir, file, label)
+                e = {"file": file, "label": label, "at": round(now), "batch": batch}
+                self._history.append(e)
+                self._labels[file] = label
+                lines.append(json.dumps(e) + "\n")
+            with open(self.journal, "a") as fh:
+                fh.write("".join(lines))
+        return len(labels)
+
+    def undo(self, frames_dir: Path) -> list[dict]:
+        """Drop the last batch (a saved page) or the last single decision.
+
+        Returns the undone decisions, newest last; each file is now unlabelled or
+        back to its earlier label."""
         with self._lock:
             if not self._history:
-                return None
-            file = self._history.pop()["file"]
-            prev = next((e["label"] for e in reversed(self._history) if e["file"] == file), None)
-            if prev:
-                self._labels[file] = prev
-            else:
-                self._labels.pop(file, None)
-            self._place(frames_dir, file, prev)
+                return []
+            last = self._history[-1]
+            batch = last.get("batch")
+            undone = []
+            while self._history and (self._history[-1] is last or
+                                     (batch is not None and self._history[-1].get("batch") == batch)):
+                undone.append(self._history.pop())
+            undone.reverse()
+            for file in dict.fromkeys(e["file"] for e in undone):
+                prev = next((e["label"] for e in reversed(self._history) if e["file"] == file), None)
+                if prev:
+                    self._labels[file] = prev
+                else:
+                    self._labels.pop(file, None)
+                self._place(frames_dir, file, prev)
             self._rewrite()
-            return file
+            return undone
 
     def purge(self, frames_dir: Path, file: str, autolabel_root: Path | None = None) -> list[str]:
         """Delete a captured frame for good: the file, its capture-log entry, its hand label
@@ -172,7 +207,9 @@ class HandLabels:
         todo = [f for f in self.frames(frames_dir)
                 if f["file"] not in self._labels and f["file"] not in exclude
                 and (period == "all" or f["period"] == period)]
-        if order == "newest":
+        if order == "grouped":   # confident Clear, confident Cloudy, unsure, unscored; oldest first in each
+            todo.sort(key=lambda f: (group_rank(f), f["time"]))
+        elif order == "newest":
             todo.sort(key=lambda f: f["time"], reverse=True)
         elif order == "oldest":
             todo.sort(key=lambda f: f["time"])
@@ -193,6 +230,16 @@ class HandLabels:
                 "remaining": len(fs) - sum(c.values()), "total": len(fs)}
 
 
+def group_rank(f: dict) -> int:
+    """0 the model was sure of Clear, 1 sure of Cloudy, 2 unsure, 3 not scored at capture."""
+    cls, conf = f.get("model_class"), f.get("model_conf")
+    if not cls or conf is None:
+        return 3
+    if conf < SURE:
+        return 2
+    return 0 if str(cls).lower() == "clear" else 1
+
+
 def describe(f: dict, lat: float, lon: float) -> dict:
     """A frame for the page: local time, sun and moon altitude, the model's call at capture."""
     t: datetime = f["time"]
@@ -200,4 +247,5 @@ def describe(f: dict, lat: float, lon: float) -> dict:
     return {"file": f["file"], "period": f["period"],
             "time": t.astimezone().strftime("%Y-%m-%d %H:%M"),
             "sun": round(asun.elevation(obs, t), 1), "moon": round(moon_altitude(obs, t), 1),
-            "model_class": f["model_class"], "model_conf": f["model_conf"]}
+            "model_class": f["model_class"], "model_conf": f["model_conf"],
+            "group": ("sure-clear", "sure-cloudy", "unsure", "unscored")[group_rank(f)]}
