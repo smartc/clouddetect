@@ -94,7 +94,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
   }
 
   // frames: the page to show; preset: {file: label} to start from instead of the model's call
-  function show(frames, preset = {}) {
+  function show(frames, preset = {}, scroll = true) {
     page = frames;
     choice = {};
     for (const f of page) {
@@ -122,7 +122,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
       paint(i);
     });
     $('save').disabled = !page.length;
-    window.scrollTo({top: $('grid').getBoundingClientRect().top + window.scrollY - 140});
+    if (scroll) window.scrollTo({top: $('grid').getBoundingClientRect().top + window.scrollY - 140});
   }
 
   function paint(i) {
@@ -144,7 +144,7 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
   async function load() {
     try {
       const j = await post(URLS.queue, opts());
-      counts(j.counts); show(j.queue);
+      counts(j.counts); show(j.queue, {}, false);
       $('msg').textContent = '';
     } catch (e) { $('msg').textContent = e.message; }
   }
@@ -216,14 +216,15 @@ python -m clouddetect train data/datasets/&lt;date&gt;</code></pre>
   $('all-clear').onclick = () => setAll('Clear');
   $('all-cloudy').onclick = () => setAll('Cloudy');
   $('period').onchange = $('order').onchange = $('per').onchange = load;
-  $('boost').onchange = () => show(page, choice);
+  $('boost').onchange = () => show(page, choice, false);
   $('lb-close').onclick = closeLb;
   $('lb-purge').onclick = purge;
   $('lb').onclick = e => { if (e.target === $('lb') || e.target === $('lb-img')) closeLb(); };
   document.querySelectorAll('#lb [data-set]').forEach(b => b.onclick = () => set(lbIndex, b.dataset.set));
 
   document.addEventListener('keydown', e => {
-    if (e.target.closest('select, input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if ((t.closest && t.closest('select, input, textarea, button')) || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     const map = {c: 'Clear', x: 'Cloudy', s: 'Skip'};
     if (lbIndex >= 0) {

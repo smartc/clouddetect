@@ -144,12 +144,16 @@ elsewhere go in with `import-model`.
 The pipeline turns captured frames into a new model. Training frames need labels, from either
 or both of:
 
-* **The Label page** (works with any camera): sort captured frames into Clear and Cloudy in
-  the browser. <kbd>C</kbd> Clear, <kbd>X</kbd> Cloudy, <kbd>S</kbd> Skip, <kbd>U</kbd> Undo,
-  <kbd>Enter</kbd> accepts the model's call, <kbd>P</kbd> Purge deletes a bad frame (camera fault,
-  dew, glare) for good: the file, its capture-log entry, its label and any auto-label links. "Model least sure first" shows the frames the
-  current model found hardest, which teach it the most. Labels go to `data/labels/hand/`
-  (`Clear/`, `Cloudy/` and a `labels.jsonl` journal). A few hundred frames of each class,
+* **The Label page** (works with any camera): sort captured frames into Clear and Cloudy a
+  page at a time. Each frame in the grid starts with the model's call at capture; click the ones
+  it got wrong (Clear, Cloudy, Skip) and press <kbd>Enter</kbd> to save the page. <kbd>U</kbd>
+  undoes the last saved page. The default order groups frames by the model's call (sure Clear,
+  sure Cloudy, unsure, not scored), so each page is mostly one kind and the odd ones stand out;
+  "Model least sure first" shows the frames that teach the model the most. Night thumbnails are
+  brightened so cloud shows. The full-size view (<kbd>Z</kbd>) has <kbd>P</kbd> Purge, which
+  deletes a bad frame (camera fault, dew, glare) for good: the file, its capture-log entry, its
+  label and any auto-label links. Labels go to `data/labels/hand/` (`Clear/`, `Cloudy/` and a
+  `labels.jsonl` journal). A few hundred frames of each class,
   from different nights, moon phases and seasons, is a reasonable start.
 * **`autolabel`** (needs sensor data): labels frames from independent sensors, indi-allsky
   star counts and/or an IR sky-temperature sensor. See *Labeling sources* below.
